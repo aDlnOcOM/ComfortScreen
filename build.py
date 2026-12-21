@@ -1,6 +1,7 @@
 """Build ComfortScreen with the installed MSVC x64 toolchain."""
 
 import os
+import struct
 import subprocess
 from functools import cache
 from pathlib import Path
@@ -85,3 +86,34 @@ def compile_target(output: Path, *sources: str | Path, gui: bool = False) -> Non
         env=msvc_environment(),
         check=True,
     )
+
+
+def render_resources() -> Path:
+    """Use the real panel renderer to generate DPI previews and the executable icon."""
+    renderer = BUILD / "render.exe"
+    compile_target(renderer, "tools/render.cpp", "src/panel.cpp")
+    subprocess.run([renderer], cwd=BUILD, check=True)
+    sizes = (16, 24, 32, 48, 64, 128)
+    images = [(BUILD / f"icon-{size}.png").read_bytes() for size in sizes]
+    with (BUILD / "app.ico").open("wb") as icon:
+        icon.write(struct.pack("<HHH", 0, 1, len(images)))
+        offset = 6 + 16 * len(images)
+        for size, data in zip(sizes, images, strict=True):
+            icon.write(struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(data), offset))
+            offset += len(data)
+        icon.writelines(images)
+
+    resource = BUILD / "app.res"
+    subprocess.run(
+        [
+            Path(msvc_environment()["WINDOWSSDKVERBINPATH"]) / "x64/rc.exe",
+            "/nologo",
+            "/fo",
+            resource,
+            ROOT / "src/app.rc",
+        ],
+        cwd=BUILD,
+        env=msvc_environment(),
+        check=True,
+    )
+    return resource
