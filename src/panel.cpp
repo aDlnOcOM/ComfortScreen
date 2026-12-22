@@ -1,18 +1,13 @@
 #include "panel.h"
+#include <cwchar>
 
 namespace comfort {
 using namespace Gdiplus;
 
 namespace {
-Color rgb(unsigned hex) { return Color(0xff000000 | hex); }
-
-Color mix(unsigned from, unsigned to, float amount) {
-    auto channel = [&](int shift) {
-        const auto a = static_cast<float>((from >> shift) & 255);
-        const auto b = static_cast<float>((to >> shift) & 255);
-        return static_cast<BYTE>(a + (b - a) * amount + .5f);
-    };
-    return Color(channel(16), channel(8), channel(0));
+Color mono(int value) {
+    const auto c = static_cast<BYTE>(value);
+    return Color(c, c, c);
 }
 
 void roundRect(Graphics& g, Brush& brush, float x, float y, float w, float h, float radius) {
@@ -26,43 +21,78 @@ void roundRect(Graphics& g, Brush& brush, float x, float y, float w, float h, fl
     g.FillPath(&brush, &path);
 }
 
-void drawContrast(Graphics& g, float level) {
-    const Color color = mix(0xb4becb, 0xc1dcff, level);
-    SolidBrush fill(color);
-    Pen rim(color, 1.5f);
-    g.DrawEllipse(&rim, 12.75f, 13.75f, 14.5f, 14.5f);
-    g.FillPie(&fill, 12.75f, 13.75f, 14.5f, 14.5f, 90.0f, 180.0f);
+void contrast(Graphics& g) {
+    SolidBrush ink(mono(255));
+    Pen rim(mono(255), 1.55f);
+    g.DrawEllipse(&rim, 10.75f, 13.75f, 14.5f, 14.5f);
+    g.FillPie(&ink, 10.75f, 13.75f, 14.5f, 14.5f, 90.0f, 180.0f);
 }
 
-void drawSun(Graphics& g, float level) {
-    const Color gold = mix(0xd9ba92, 0xffbb5d, level);
-    Pen ray(gold, 1.55f);
+void sun(Graphics& g) {
+    Pen ray(mono(255), 1.55f);
     ray.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
     const auto state = g.Save();
-    g.TranslateTransform(20, 59);
+    g.TranslateTransform(18, 59);
     for (int i = 0; i < 8; ++i) {
         g.DrawLine(&ray, 0.0f, -6.6f, 0.0f, -8.35f);
         g.RotateTransform(45);
     }
-    LinearGradientBrush sun(PointF(0, -5), PointF(0, 5),
-                            mix(0xf2d6ab, 0xffdc84, level), mix(0xdca774, 0xff973d, level));
-    g.FillEllipse(&sun, -4.55f, -4.55f, 9.1f, 9.1f);
+    SolidBrush disc(mono(255));
+    g.FillEllipse(&disc, -4.35f, -4.35f, 8.7f, 8.7f);
     g.Restore(state);
 }
 
-void drawSwitch(Graphics& g, float center, float level, bool warm, bool pressed) {
-    const Color top = mix(0x555962, warm ? 0xffbc69 : 0x99bfe8, level);
-    const Color bottom = mix(0x484b54, warm ? 0xf39743 : 0x789eca, level);
-    LinearGradientBrush track(PointF(0, center - 10), PointF(0, center + 10), top, bottom);
-    roundRect(g, track, 134, center - 9.5f, 34, 19, 9.5f);
+void toggle(Graphics& g, float x, float center, float level, bool pressed) {
+    SolidBrush edge(mono(255));
+    roundRect(g, edge, x, center - 9, 32, 18, 9);
+    SolidBrush track(mono(int(255 * level)));
+    roundRect(g, track, x + 1.4f, center - 7.6f, 29.2f, 15.2f, 7.6f);
+    SolidBrush thumb(mono(level < .5f ? 255 : 0));
+    const float stretch = pressed ? 2.0f : 0.0f;
+    roundRect(g, thumb, x + 3 + (14 - stretch) * level, center - 6, 12 + stretch, 12, 6);
+}
 
-    const float left = 136.5f + 15.0f * level;
-    const float extra = pressed ? 2.0f : 0.0f;
-    const float x = left - extra * level;
-    SolidBrush shadow(Color(55, 0, 0, 0));
-    roundRect(g, shadow, x - .35f, center - 6.4f, 14.7f + extra, 14.7f, 7.35f);
-    SolidBrush thumb(mix(0xe2e4e9, 0xffffff, level));
-    roundRect(g, thumb, x, center - 7, 14 + extra, 14, 7);
+void arrow(Graphics& g, float x, float y, float direction) {
+    Pen pen(mono(255), 1.6f);
+    pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    pen.SetLineJoin(LineJoinRound);
+    const PointF points[] = {{x - direction * 2, y - 4}, {x + direction * 2, y},
+                             {x - direction * 2, y + 4}};
+    g.DrawLines(&pen, points, 3);
+}
+
+void highlight(Graphics& g, const View& view, int control) {
+    if (control == None) return;
+    const auto box = area(view.profile, control);
+    if (IsRectEmpty(&box)) return;
+    const float x = float(box.left + 2), y = float(box.top + 4);
+    const float w = float(box.right - box.left - 4);
+    SolidBrush fill(mono(view.pressed == control ? 66 : 36));
+    roundRect(g, fill, x, y, w, 32, 3);
+    if (view.focus == control) {
+        SolidBrush white(mono(255));
+        g.FillRectangle(&white, x + 2, y + 30, w - 4, 1.5f);
+    }
+}
+
+void adjust(Graphics& g, const View& view, Font& font, StringFormat& style) {
+    const int value = view.levels.forRow(view.profile);
+    const float x = trackStart + (value - 1) * (trackEnd - trackStart) / 99.0f;
+    SolidBrush white(mono(255)), rest(mono(100)), black(mono(0));
+    Pen sign(mono(255), 1.6f);
+    g.DrawLine(&sign, 11, 59, 21, 59);
+    g.DrawLine(&sign, 118, 59, 128, 59);
+    g.DrawLine(&sign, 123, 54, 123, 64);
+    roundRect(g, rest, trackStart, 57.5f, trackEnd - trackStart, 3, 1.5f);
+    g.FillRectangle(&white, float(trackStart), 57.5f, x - trackStart, 3.0f);
+    const float r = view.pressed == Slider ? 7.0f : 6.0f;
+    g.FillEllipse(&black, x - r - 1, 58 - r, r * 2 + 2, r * 2 + 2);
+    g.FillEllipse(&white, x - r, 59 - r, r * 2, r * 2);
+
+    wchar_t text[8]{};
+    swprintf_s(text, L"%d%%", value);
+    style.SetAlignment(StringAlignmentFar);
+    g.DrawString(text, -1, &font, RectF(133, 46, 37, 26), &style, &white);
 }
 } // namespace
 
@@ -71,39 +101,33 @@ void drawPanel(Graphics& g, float scale, const View& view) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.ScaleTransform(scale, scale);
+    SolidBrush rim(mono(154)), black(mono(0)), white(mono(255)), line(mono(78));
+    roundRect(g, rim, 0, 0, panelWidth, panelHeight, 4);
+    roundRect(g, black, 1, 1, panelWidth - 2, panelHeight - 2, 3);
+    g.FillRectangle(&line, 10.0f, 40.0f, 160.0f, 1.0f / scale);
 
-    LinearGradientBrush rim(PointF(0, 0), PointF(0, 81),
-                            mix(0x52555d, 0x625446, view.warm), mix(0x404249, 0x49413c, view.warm));
-    roundRect(g, rim, 0, 0, panelWidth, panelHeight, 10);
-    LinearGradientBrush body(PointF(0, 0), PointF(0, 81),
-                             mix(0x2c2e34, 0x342f2c, view.warm), mix(0x24262b, 0x2c2725, view.warm));
-    roundRect(g, body, 1, 1, panelWidth - 2, panelHeight - 2, 9);
-
-    SolidBrush line(Color(29, 255, 255, 255));
-    g.FillRectangle(&line, 12.0f, 40.0f, 156.0f, 1.0f / scale);
-
+    highlight(g, view, view.focus);
+    if (view.hover != view.focus) highlight(g, view, view.hover);
     Font font(L"Segoe UI Semibold", 12, FontStyleRegular, UnitPixel);
     StringFormat style(StringFormat::GenericTypographic());
     style.SetLineAlignment(StringAlignmentCenter);
     style.SetFormatFlags(StringFormatFlagsNoWrap);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-    SolidBrush text(mix(0xf5f6fa, 0xe2e4e8, view.gray));
-
-    for (int row = 0; row < 2; ++row) {
-        const float y = row == 0 ? 21.0f : 59.0f;
-        if (view.hover == row || view.focus == row) {
-            SolidBrush highlight(Color(view.pressed == row ? 24 : 13, 255, 255, 255));
-            roundRect(g, highlight, 4, y - 16.5f, 172, 33, 6.5f);
+    if (view.profile < 0) {
+        contrast(g);
+        sun(g);
+        for (int row = 0; row < 2; ++row) {
+            const float y = row ? 59.0f : 21.0f;
+            g.DrawString(labels[row], -1, &font, RectF(33, y - 13, 80, 26), &style, &white);
+            toggle(g, 114, y, row ? view.warm : view.gray, view.pressed == row);
+            arrow(g, 164, y, 1);
         }
-        if (view.focus == row) {
-            SolidBrush focus(row ? rgb(0xffbd73) : rgb(0xb2d4fa));
-            roundRect(g, focus, 4, y - 7, 2, 14, 1);
-        }
-        g.DrawString(labels[row], -1, &font, RectF(38, y - 13, 94, 26), &style, &text);
-        drawSwitch(g, y, row ? view.warm : view.gray, row == 1, view.pressed == row);
+    } else {
+        arrow(g, 16, 21, -1);
+        g.DrawString(labels[view.profile], -1, &font, RectF(34, 8, 98, 26), &style, &white);
+        toggle(g, 138, 21, view.profile ? view.warm : view.gray, view.pressed == view.profile);
+        adjust(g, view, font, style);
     }
-    drawContrast(g, view.gray);
-    drawSun(g, view.warm);
 }
 
 void drawIcon(Graphics& g, int size, Modes modes) {
@@ -112,23 +136,17 @@ void drawIcon(Graphics& g, int size, Modes modes) {
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     const float scale = size / 16.0f;
     g.ScaleTransform(scale, scale);
-    SolidBrush frame(rgb(0x171d27));
-    SolidBrush light(rgb(0xe9edf3));
-    roundRect(g, frame, 0, 1, 16, 12, 2.8f);
-    roundRect(g, frame, 4, 12, 8, 3, 1);
-    roundRect(g, light, 5, 13, 6, 1.3f, .65f);
-    roundRect(g, light, 1, 2, 14, 10, 2);
-    SolidBrush screen(rgb(modes.warm ? 0x7b421e : 0x2f3b4d));
-    roundRect(g, screen, 2.4f, 3.4f, 11.2f, 7.2f, 1);
-    if (modes.active()) {
-        SolidBrush disc(rgb(modes.warm ? 0xffbf59 : 0xeeeeee));
-        if (modes.gray) {
-            g.FillPie(&disc, 5, 4, 6, 6, 90, 180);
-            Pen outline(rgb(modes.warm ? 0xffbf59 : 0xeeeeee), 1.1f);
-            g.DrawEllipse(&outline, 5, 4, 6, 6);
-        } else {
-            g.FillEllipse(&disc, 5, 4, 6, 6);
-        }
+    SolidBrush black(mono(0)), white(mono(255));
+    roundRect(g, black, 0, 1, 16, 12, 2);
+    roundRect(g, black, 4, 12, 8, 3, 1);
+    roundRect(g, white, 5, 13, 6, 1.3f, .65f);
+    roundRect(g, white, 1, 2, 14, 10, 1.5f);
+    roundRect(g, black, 2.4f, 3.4f, 11.2f, 7.2f, .7f);
+    if (modes.warm) g.FillEllipse(&white, 5, 4, 6, 6);
+    if (modes.gray) {
+        g.FillPie(modes.warm ? &black : &white, 5, 4, 6, 6, 90, 180);
+        Pen rim(mono(255), 1.1f);
+        g.DrawEllipse(&rim, 5, 4, 6, 6);
     }
 }
 

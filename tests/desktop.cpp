@@ -1,6 +1,8 @@
 // Opt-in integration check. Only send input to the instance launched here.
 #include "popup.h"
+#include "settings.h"
 #include <psapi.h>
+#include <windowsx.h>
 #include <cstdio>
 
 using namespace comfort;
@@ -96,13 +98,43 @@ bool exercise(HWND window, HANDLE process, const wchar_t* file, const MAGCOLOREF
         !verify(original, {false, true}))
         return false;
     std::puts("Warmth OK");
+    const auto point = [&](int x, int y) {
+        return MAKELPARAM(MulDiv(x, dpi, 96), MulDiv(y, dpi, 96));
+    };
+    const auto click = [&](int x, int y) {
+        return send(window, WM_LBUTTONDOWN, MK_LBUTTON, point(x, y)) &&
+               send(window, WM_LBUTTONUP, 0, point(x, y));
+    };
+    if (!click(164, 21) || !click(16, 59) || Settings::load().levels.gray != 95 ||
+        !verify(original, {false, true}) || !click(154, 21) ||
+        !verify(original, {true, true, {95, 50}}))
+        return false;
+    const int middle = sliderLevel(GET_X_LPARAM(point(70, 59)), bounds.right);
+    if (!send(window, WM_LBUTTONDOWN, MK_LBUTTON, point(102, 59)) ||
+        !send(window, WM_MOUSEMOVE, MK_LBUTTON, point(70, 59)) ||
+        !verify(original, {true, true, {middle, 50}}) || Settings::load().levels.gray != 95 ||
+        !send(window, WM_LBUTTONUP, 0, point(70, 59)) || Settings::load().levels.gray != middle)
+        return false;
+    std::puts("Adjusting grayscale while inactive, live dragging and saving on release OK");
+    if (!click(155, 59) || !verify(original, {true, true}) || !click(16, 21) ||
+        !click(164, 59) || !click(123, 59) || !send(window, WM_KEYDOWN, VK_RIGHT) ||
+        !send(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA)) ||
+        !verify(original, {true, true, {100, 61}}))
+        return false;
+    const auto levels = Settings::load().levels;
+    if (levels.gray != 100 || levels.warm != 61 || !send(window, WM_KEYDOWN, 'R') ||
+        !verify(original, {true, true}) || !send(window, WM_KEYDOWN, VK_ESCAPE) ||
+        !click(130, 21) || !verify(original, {false, true}))
+        return false;
+    std::puts("Warmth levels, mouse wheel, keys and independent resets OK");
     return send(window, WM_KEYDOWN, VK_ESCAPE) && visible(window, false) &&
            verify(original, {false, true});
 }
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 2 || FindWindow(cls, title)) return 2;
+    if (argc != 3 || FindWindow(cls, title) || !SetEnvironmentVariable(L"LOCALAPPDATA", argv[2]))
+        return 2;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (!MagInitialize()) return 3;
     MAGCOLOREFFECT original{};

@@ -1,11 +1,13 @@
 """Build ComfortScreen with the installed MSVC x64 toolchain."""
 
 import argparse
+import hashlib
 import os
 import struct
 import subprocess
 from functools import cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
@@ -133,6 +135,10 @@ def build_app() -> Path:
         render_resources(),
         gui=True,
     )
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    (DIST / "SHA256SUMS.txt").write_text(
+        f"{digest}  {target.name}\n", encoding="ascii", newline="\n"
+    )
     return target
 
 
@@ -149,7 +155,8 @@ def main() -> None:
     if args.check_desktop:
         test = BUILD / "test_desktop.exe"
         compile_target(test, "tests/desktop.cpp")
-        subprocess.run([test, target], check=True)
+        with TemporaryDirectory(dir=BUILD) as local:
+            subprocess.run([test, target, local], check=True)
 
 
 if __name__ == "__main__":

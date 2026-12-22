@@ -1,5 +1,6 @@
 #include "popup.h"
 #include "tray.h"
+#include "settings.h"
 
 #include <commctrl.h>
 #include <windowsx.h>
@@ -36,6 +37,9 @@ public:
             error(L"Could not create the control panel.");
             return 1;
         }
+        const auto settings = Settings::load();
+        filters_.set({false, false, settings.levels});
+        popup_.animations = settings.animations;
         popup_.attach(window_);
         if (!tray_.attach(window_, filters_.modes())) {
             DestroyWindow(window_);
@@ -65,6 +69,8 @@ private:
     UINT taskbarCreated_ = 0;
     ULONGLONG ignoreSelectUntil_ = 0;
     bool inMenu_ = false;
+    bool settingsDirty_ = false;
+    int wheelDelta_ = 0;
 
     static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* app = reinterpret_cast<Application*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
@@ -85,15 +91,29 @@ private:
         }
     }
 
-    void show(bool keyboard) {
+    void show(bool keyboard, int profile = None) {
         refresh();
-        popup_.show(tray_.anchor(), filters_.modes(), keyboard);
+        wheelDelta_ = 0;
+        popup_.show(tray_.anchor(), filters_.modes(), keyboard, profile);
+    }
+
+    void saveSettings() {
+        if (!settingsDirty_) return;
+        settingsDirty_ = false;
+        if (!Settings{filters_.modes().levels, popup_.animations}.save())
+            error(L"Could not save settings. Changes will only apply to this session.");
     }
 
     void change(Modes modes) {
+        const auto old = filters_.modes();
         const bool success = filters_.set(modes);
-        popup_.sync(filters_.modes());
-        tray_.update(filters_.modes());
+        const auto current = filters_.modes();
+        popup_.sync(current);
+        if (old.gray != current.gray || old.warm != current.warm) tray_.update(current);
+        if (old.levels.gray != current.levels.gray || old.levels.warm != current.levels.warm) {
+            settingsDirty_ = true;
+            if (!popup_.dragging()) saveSettings();
+        }
         if (!success)
             error(L"Could not change the screen colors. Check whether another app is "
                   L"controlling Windows color effects and try again.");
@@ -104,6 +124,35 @@ private:
         if (row == 0) modes.gray = !modes.gray;
         else modes.warm = !modes.warm;
         change(modes);
+    }
+
+    void setLevel(int value) {
+        if (popup_.profile() == None) return;
+        auto modes = filters_.modes();
+        int& level = popup_.profile() == 0 ? modes.levels.gray : modes.levels.warm;
+        value = std::clamp(value, 1, 100);
+        if (value == level) return;
+        level = value;
+        change(modes);
+    }
+
+    void adjust(int step) {
+        setLevel(filters_.modes().levels.forRow(popup_.profile()) + step);
+    }
+
+    void activate(int control, bool keyboard) {
+        switch (control) {
+        case GraySwitch: case WarmSwitch: toggle(control); break;
+        case GraySettings: case WarmSettings:
+            wheelDelta_ = 0;
+            popup_.navigate(control - GraySettings, keyboard);
+            break;
+        case Back: popup_.navigate(None, keyboard); break;
+        case Decrease: adjust(-5); break;
+        case Increase: adjust(5); break;
+        case Reset: setLevel(Levels{}.forRow(popup_.profile())); break;
+        case Slider: toggle(popup_.profile()); break;
+        }
     }
 
     void menu(POINT at) {
@@ -122,17 +171,17 @@ private:
         case Show: show(true); break;
         case Grayscale: toggle(0); break;
         case WarmScreen: toggle(1); break;
-        case Light: case Medium: case Strong:
-            modes.warmth = Warmth(command - Light);
-            change(modes);
-            break;
+        case EditGray: show(true, 0); break;
+        case EditWarm: show(true, 1); break;
         case Animations:
             popup_.animations = !popup_.animations;
             popup_.sync(modes);
+            settingsDirty_ = true;
+            saveSettings();
             break;
         case About:
-            MessageBox(window_, L"ComfortScreen 0.1.0\n\n"
-                       L"Grayscale and adjustable warmth for your desktop.\n"
+            MessageBox(window_, L"ComfortScreen 0.2.0\n\n"
+                       L"Select a row to toggle it or use its arrow to adjust the intensity.\n"
                        L"Quit to restore the original colors.",
                        name, MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
             break;
@@ -142,16 +191,41 @@ private:
 
     void key(WPARAM key) {
         const int selected = popup_.selection();
-        switch (key) {
-        case VK_ESCAPE: popup_.hide(); break;
-        case VK_UP: case VK_DOWN: case VK_TAB:
-            popup_.select(selected < 0 ? int(key == VK_UP || (GetKeyState(VK_SHIFT) < 0)) :
-                                        1 - selected);
-            break;
-        case VK_RETURN: case VK_SPACE:
-            popup_.select(std::max(0, selected));
-            toggle(popup_.selection());
-            break;
+        const int profile = popup_.profile();
+        if (key == VK_TAB) {
+            const int home[] = {GraySwitch, GraySettings, WarmSwitch, WarmSettings};
+            const int editor[] = {Back, profile, Decrease, Slider, Increase, Reset};
+            const int* order = profile == None ? home : editor;
+            const int count = profile == None ? 4 : 6;
+            const bool reverse = GetKeyState(VK_SHIFT) < 0;
+            int index = 0;
+            while (index < count && order[index] != selected) ++index;
+            if (index == count) index = reverse ? 0 : count - 1;
+            popup_.select(order[(index + (reverse ? count - 1 : 1)) % count]);
+            return;
+        }
+        if (key == VK_ESCAPE || key == VK_BACK) {
+            if (profile == None) popup_.hide();
+            else activate(Back, true);
+        } else if (key == VK_RETURN || key == VK_SPACE) {
+            if (selected == None) popup_.select(profile == None ? GraySwitch : Slider);
+            activate(popup_.selection(), true);
+        } else if (profile == None) {
+            const int row = selected == None ? 0 : selected % 2;
+            if (key == VK_RIGHT) activate(GraySettings + row, true);
+            if (key == VK_LEFT) popup_.select(row);
+            if (key == VK_UP || key == VK_DOWN)
+                popup_.select(selected == None ? int(key == VK_UP) : 1 - row);
+        } else {
+            switch (key) {
+            case VK_LEFT: case VK_DOWN: adjust(-1); break;
+            case VK_RIGHT: case VK_UP: adjust(1); break;
+            case VK_PRIOR: adjust(10); break;
+            case VK_NEXT: adjust(-10); break;
+            case VK_HOME: setLevel(1); break;
+            case VK_END: setLevel(100); break;
+            case 'R': activate(Reset, true); break;
+            }
         }
     }
 
@@ -196,29 +270,43 @@ private:
             }
             break;
         case WM_MOUSEMOVE:
-            popup_.hover(popup_.hit(coordinates(lp)));
+            if (popup_.dragging()) setLevel(popup_.levelAt(GET_X_LPARAM(lp)));
+            else popup_.hover(popup_.hit(coordinates(lp)));
             return 0;
         case WM_MOUSELEAVE:
             popup_.hover(-1);
             return 0;
+        case WM_MOUSEWHEEL:
+            if (popup_.open() && popup_.profile() != None) {
+                wheelDelta_ += GET_WHEEL_DELTA_WPARAM(wp);
+                adjust(5 * (wheelDelta_ / WHEEL_DELTA));
+                wheelDelta_ %= WHEEL_DELTA;
+            }
+            return 0;
         case WM_LBUTTONDOWN:
             popup_.press(popup_.hit(coordinates(lp)));
+            if (popup_.dragging()) setLevel(popup_.levelAt(GET_X_LPARAM(lp)));
             return 0;
         case WM_LBUTTONUP: {
-            const int row = popup_.release();
-            if (row >= 0 && row == popup_.hit(coordinates(lp))) toggle(row);
+            if (popup_.dragging()) setLevel(popup_.levelAt(GET_X_LPARAM(lp)));
+            const int control = popup_.release();
+            if (control == Slider) saveSettings();
+            else if (control != None && control == popup_.hit(coordinates(lp)))
+                activate(control, false);
             return 0;
         }
         case WM_CAPTURECHANGED:
-            popup_.release();
+            if (popup_.release() == Slider) saveSettings();
             return 0;
         case WM_KEYDOWN:
-            if (popup_.open() && !(lp & (1L << 30))) {
+            if (popup_.open() && !popup_.dragging() &&
+                (!(lp & (1L << 30)) || (wp >= VK_LEFT && wp <= VK_DOWN))) {
                 if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0) menu({-1, -1});
                 else key(wp);
             }
             return 0;
         case WM_CLOSE:
+            saveSettings();
             if (!filters_.restore()) {
                 error(L"Windows could not restore the original colors. "
                       L"ComfortScreen is still running. Please retry Quit.");

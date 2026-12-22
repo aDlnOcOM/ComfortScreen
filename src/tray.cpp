@@ -64,11 +64,11 @@ bool Tray::underCursor() const {
 UINT Tray::menu(POINT at, Modes modes, bool animations) {
     HMENU main = CreatePopupMenu();
     HMENU settings = CreatePopupMenu();
-    AppendMenu(settings, MF_DISABLED, 0, L"Warm Screen intensity");
-    AppendMenu(settings, MF_STRING, Light, L"&Light");
-    AppendMenu(settings, MF_STRING, Medium, L"&Medium");
-    AppendMenu(settings, MF_STRING, Strong, L"&Strong");
-    CheckMenuRadioItem(settings, Light, Strong, Light + UINT(modes.warmth), MF_BYCOMMAND);
+    wchar_t label[64]{};
+    swprintf_s(label, L"&Grayscale\t%d%%", modes.levels.gray);
+    AppendMenu(settings, MF_STRING, EditGray, label);
+    swprintf_s(label, L"&Warm Screen\t%d%%", modes.levels.warm);
+    AppendMenu(settings, MF_STRING, EditWarm, label);
     AppendMenu(settings, MF_SEPARATOR, 0, nullptr);
     AppendMenu(settings, animations ? MF_CHECKED : MF_STRING, Animations, L"&Animations");
 

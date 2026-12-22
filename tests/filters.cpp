@@ -39,8 +39,13 @@ int main() {
     assert(warm.transform[2][2] == .7f && warm.transform[3][3] == 1);
     assert(matches(both, transform(gray, {false, true})));
     assert(!matches(both, transform(warm, {true, false})));
-    assert(transform(identity(), {false, true, Warmth::Strong}).transform[2][2] < .7f);
-    assert(transform(identity(), {false, true, Warmth::Light}).transform[2][2] > .7f);
+    assert(transform(identity(), {false, true, {100, 75}}).transform[2][2] < .7f);
+    assert(transform(identity(), {false, true, {100, 25}}).transform[2][2] > .7f);
+    const auto half = transform(identity(), {true, false, {50, 50}});
+    assert(std::abs(half.transform[0][0] - .6063f) < 1e-6f);
+    assert(std::abs(half.transform[0][1] - .1063f) < 1e-6f);
+    assert(matches(transform(half, {false, true, {50, 75}}),
+                   transform(identity(), {true, true, {50, 75}})));
 
     Filters filters(readEffect, writeEffect);
     desktop.transform[4][0] = .125f;
@@ -49,8 +54,8 @@ int main() {
     assert(filters.restore() && writes == 0);
     assert(filters.set({true, false}));
     assert(desktop.transform[4][2] == .125f * .2126f);
-    assert(filters.set({true, false, Warmth::Strong}));
-    assert(filters.modes().warmth == Warmth::Strong && writes == 1);
+    assert(filters.set({true, false, {100, 75}}));
+    assert(filters.modes().levels.warm == 75 && writes == 1);
     assert(filters.set({true, true}));
     assert(filters.set({false, true}));
     assert(matches(desktop, transform(original, {false, true})));
@@ -75,4 +80,14 @@ int main() {
     desktop = gray;
     assert(!filters.set({true, true}));
     assert(!filters.modes().active() && matches(desktop, gray));
+
+    desktop = identity();
+    assert(filters.set({false, true, {60, 75}}));
+    const auto before = writes;
+    assert(filters.set({false, true, {80, 75}}) && writes == before);
+    assert(filters.set({true, true, {80, 75}}));
+    assert(filters.set({true, true, {50, 50}}));
+    assert(matches(desktop, transform(half, {false, true})));
+    assert(filters.restore() && matches(desktop, identity()));
+    assert(filters.modes().levels.gray == 50);
 }

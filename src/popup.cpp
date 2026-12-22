@@ -12,16 +12,22 @@ void Popup::attach(HWND window) {
 }
 
 void Popup::updateTips(bool create) {
-    static wchar_t grayTip[] = L"Remove color from the entire desktop";
-    static wchar_t warmTip[] = L"Reduce blue light. Right-click to adjust warmth";
-    for (UINT row = 0; row < 2; ++row) {
+    static wchar_t tips[ControlCount][80] = {
+        L"Toggle grayscale", L"Toggle screen warmth",
+        L"Adjust grayscale intensity", L"Adjust screen warmth",
+        L"Back to profiles (Esc)", L"Decrease by 5 percentage points",
+        L"Drag to adjust intensity or use the arrow keys",
+        L"Increase by 5 percentage points", L"Restore default intensity (R)"
+    };
+    SendMessage(tips_, TTM_POP, 0, 0);
+    for (int id = 0; id < ControlCount; ++id) {
         TOOLINFO info{};
         info.cbSize = sizeof(info);
         info.hwnd = window_;
         info.uFlags = TTF_SUBCLASS;
-        info.uId = row + 1;
-        info.lpszText = row ? warmTip : grayTip;
-        info.rect = {0, row ? size_.cy / 2 : 0L, size_.cx, row ? size_.cy : size_.cy / 2};
+        info.uId = id + 1;
+        info.lpszText = tips[id];
+        info.rect = scaledArea(view_.profile, id, size_);
         SendMessage(tips_, create ? TTM_ADDTOOL : TTM_NEWTOOLRECT, 0, LPARAM(&info));
     }
 }
@@ -50,10 +56,21 @@ void Popup::position(POINT anchor) {
     if (tips_) updateTips(false);
 }
 
-void Popup::show(POINT anchor, Modes modes, bool keyboard) {
-    position(anchor);
+void Popup::navigate(int profile, bool keyboard) {
+    const int old = view_.profile;
+    view_.profile = profile;
+    view_.hover = None;
+    view_.focus = keyboard ? (profile == None ? old : Slider) : None;
+    if (tips_) updateTips(false);
+    draw();
+}
+
+void Popup::show(POINT anchor, Modes modes, bool keyboard, int profile) {
     view_ = {};
-    view_.focus = keyboard ? 0 : -1;
+    view_.profile = profile;
+    view_.levels = modes.levels;
+    view_.focus = keyboard ? (profile == None ? GraySwitch : Slider) : None;
+    position(anchor);
     const auto now = GetTickCount64();
     gray_.move(modes.gray, now, 0);
     warm_.move(modes.warm, now, 0);
@@ -73,6 +90,7 @@ void Popup::hide() {
 }
 
 void Popup::sync(Modes modes) {
+    view_.levels = modes.levels;
     const auto now = GetTickCount64();
     const UINT duration = open() && canAnimate() ? 145 : 0;
     gray_.move(modes.gray, now, duration);
@@ -80,36 +98,37 @@ void Popup::sync(Modes modes) {
     if (open()) draw();
 }
 
-void Popup::hover(int row) {
-    if (view_.hover == row) return;
-    view_.hover = row;
-    if (row >= 0) {
+void Popup::hover(int control) {
+    if (view_.hover == control) return;
+    view_.hover = control;
+    if (control >= 0) {
         TRACKMOUSEEVENT watch{sizeof(watch), TME_LEAVE, window_, 0};
         TrackMouseEvent(&watch);
     }
     draw();
 }
 
-void Popup::press(int row) {
-    if (row < 0) return;
+void Popup::press(int control) {
+    if (control < 0) return;
+    if (tips_) SendMessage(tips_, TTM_POP, 0, 0);
     SetCapture(window_);
     view_.focus = -1;
-    view_.pressed = row;
+    view_.pressed = control;
     draw();
 }
 
 int Popup::release() {
-    const int row = view_.pressed;
-    if (row >= 0) {
+    const int control = view_.pressed;
+    if (control >= 0) {
         view_.pressed = -1;
         if (GetCapture() == window_) ReleaseCapture();
         draw();
     }
-    return row;
+    return control;
 }
 
-void Popup::select(int row) {
-    view_.focus = row;
+void Popup::select(int control) {
+    view_.focus = control;
     view_.hover = -1;
     draw();
 }

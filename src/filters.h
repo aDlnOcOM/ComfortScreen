@@ -6,29 +6,36 @@
 
 namespace comfort {
 
-enum class Warmth { Light, Medium, Strong };
+struct Levels {
+    int gray = 100;
+    int warm = 50;
+
+    int forRow(int row) const { return row ? warm : gray; }
+};
 
 struct Modes {
     bool gray = false;
     bool warm = false;
-    Warmth warmth = Warmth::Medium;
+    Levels levels{};
 
     bool active() const { return gray || warm; }
+    Modes off() const { return {false, false, levels}; }
 };
 
 inline MAGCOLOREFFECT transform(MAGCOLOREFFECT base, Modes modes) {
     // Windows multiplies a row vector [R G B A 1] by this matrix.
     // Apply our operation to the existing output, including its translation.
+    const float gray = modes.levels.gray / 100.0f;
+    const float warmth = modes.levels.warm / 100.0f * .6f;
     for (auto& row : base.transform) {
         if (modes.gray) {
             const float luma = row[0] * .2126f + row[1] * .7152f + row[2] * .0722f;
-            row[0] = row[1] = row[2] = luma;
+            for (int channel = 0; channel < 3; ++channel)
+                row[channel] = (1 - gray) * row[channel] + gray * luma;
         }
         if (modes.warm) {
-            const float amount = modes.warmth == Warmth::Light ? .15f :
-                                 modes.warmth == Warmth::Medium ? .30f : .45f;
-            row[1] *= 1.0f - amount * .30f;
-            row[2] *= 1.0f - amount;
+            row[1] *= 1.0f - warmth * .30f;
+            row[2] *= 1.0f - warmth;
         }
     }
     return base;
@@ -56,12 +63,14 @@ public:
     void refresh() {
         MAGCOLOREFFECT current{};
         if (modes_.active() && read_(&current) && !matches(current, applied_))
-            modes_ = {false, false, modes_.warmth};
+            modes_ = modes_.off();
     }
 
     bool set(Modes next) {
-        // Changing only the saved intensity has no visible effect until warmth is on.
-        if (!modes_.warm && !next.warm && modes_.gray == next.gray) {
+        // Edits to an inactive profile never touch the shared desktop matrix.
+        if (modes_.gray == next.gray && modes_.warm == next.warm &&
+            (!next.gray || modes_.levels.gray == next.levels.gray) &&
+            (!next.warm || modes_.levels.warm == next.levels.warm)) {
             modes_ = next;
             return true;
         }
@@ -69,7 +78,7 @@ public:
         if (!read_(&current)) return false;
 
         if (modes_.active() && !matches(current, applied_)) {
-            modes_ = {false, false, next.warmth};
+            modes_ = modes_.off();
             return !next.active();
         }
         if (!modes_.active()) original_ = current;
@@ -80,7 +89,7 @@ public:
         return true;
     }
 
-    bool restore() { return set({false, false, modes_.warmth}); }
+    bool restore() { return set(modes_.off()); }
 
 private:
     Read read_;

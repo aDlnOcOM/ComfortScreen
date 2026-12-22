@@ -17,24 +17,53 @@ void verifyPixels(float scale, View view) {
         assert(bitmap.GetPixel(int(x * scale), int(y * scale), &color) == Gdiplus::Ok);
         return color;
     };
-    assert(pixel(0, 0).GetA() == 0);
-    assert(pixel(120, 30).GetA() == 255);
-    assert(pixel(view.gray ? 158 : 143, 21).GetR() > 215);
-    assert(pixel(view.gray ? 143 : 158, 21).GetR() < 200);
-    assert(pixel(view.warm ? 158 : 143, 59).GetB() > 215);
-    assert(pixel(view.warm ? 143 : 158, 59).GetB() < 200);
-    assert(pixel(20, 59).GetR() > pixel(20, 59).GetB());
+    assert(pixel(0, 0).GetA() < 32);
+    assert(pixel(5, 1).GetA() == 255);
+    assert(pixel(50, 32).GetR() == 0);
+    auto checkSwitch = [&](int left, int y, bool on) {
+        assert(pixel(left + 9, y).GetR() == 255);
+        assert(pixel(left + 23, y).GetR() == 0);
+        assert(pixel(left + 16, y).GetR() == (on ? 255 : 0));
+    };
+    if (view.profile == None) {
+        checkSwitch(114, 21, view.gray != 0);
+        checkSwitch(114, 59, view.warm != 0);
+        assert(pixel(18, 59).GetR() == 255);
+    } else {
+        checkSwitch(138, 21, (view.profile ? view.warm : view.gray) != 0);
+        const int x = trackStart + MulDiv(view.levels.forRow(view.profile) - 1,
+                                          trackEnd - trackStart, 99);
+        assert(pixel(x, 59).GetR() == 255);
+        assert(pixel(x, 55).GetR() == 255);
+    }
+    for (int y = 0; y < height; y += 2) {
+        for (int x = 0; x < width; x += 2) {
+            Gdiplus::Color c;
+            assert(bitmap.GetPixel(x, y, &c) == Gdiplus::Ok);
+            assert(c.GetR() == c.GetG() && c.GetG() == c.GetB());
+        }
+    }
 }
 
 int main() {
     const SIZE size{225, 100};
-    assert(rowAt({0, 0}, size) == 0);
-    assert(rowAt({224, 49}, size) == 0);
-    assert(rowAt({0, 50}, size) == 1);
-    assert(rowAt({224, 99}, size) == 1);
-    assert(rowAt({225, 99}, size) == -1);
-    assert(rowAt({0, 100}, size) == -1);
-    assert(rowAt({-1, 0}, size) == -1);
+    assert(controlAt(None, {0, 0}, size) == GraySwitch);
+    assert(controlAt(None, {188, 49}, size) == GraySwitch);
+    assert(controlAt(None, {189, 49}, size) == GraySettings);
+    assert(controlAt(None, {0, 50}, size) == WarmSwitch);
+    assert(controlAt(None, {224, 99}, size) == WarmSettings);
+    assert(controlAt(None, {225, 99}, size) == None);
+    assert(controlAt(None, {0, 100}, size) == None);
+    assert(controlAt(None, {-1, 0}, size) == None);
+    assert(controlAt(1, {20, 10}, size) == Back);
+    assert(controlAt(1, {175, 10}, size) == WarmSwitch);
+    assert(controlAt(0, {20, 75}, size) == Decrease);
+    assert(controlAt(0, {87, 75}, size) == Slider);
+    assert(controlAt(0, {153, 75}, size) == Increase);
+    assert(controlAt(1, {190, 75}, size) == Reset);
+    assert(sliderLevel(-100, size.cx) == 1);
+    assert(sliderLevel(87, size.cx) == 51);
+    assert(sliderLevel(300, size.cx) == 100);
 
     const RECT work{-1920, -100, 0, 940};
     const POINT lower = placePanel({-3, 965}, work, size, 12);
@@ -57,7 +86,13 @@ int main() {
     assert(Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok);
     for (float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
         for (int i = 0; i < 4; ++i) {
-            verifyPixels(scale, {float(i % 2), float(i / 2)});
+            View view{float(i % 2), float(i / 2)};
+            verifyPixels(scale, view);
+            for (int profile : {0, 1}) {
+                view.profile = profile;
+                view.levels = {i == 0 ? 1 : 100, 50};
+                verifyPixels(scale, view);
+            }
             HICON icon = trayIcon(int(16 * scale), {bool(i & 1), bool(i & 2)});
             assert(icon && DestroyIcon(icon));
         }

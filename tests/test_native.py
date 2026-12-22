@@ -1,6 +1,7 @@
 """Exercise the native implementation without changing the desktop."""
 
 import subprocess
+from pathlib import Path
 
 from build import BUILD, compile_target
 
@@ -17,3 +18,10 @@ def test_popup() -> None:
     target = BUILD / "test_popup.exe"
     compile_target(target, "tests/popup.cpp", "src/popup.cpp", "src/panel.cpp")
     subprocess.run([target], check=True, timeout=10)
+
+
+def test_settings(tmp_path: Path) -> None:
+    """Round-trip settings and reject invalid levels in a separate profile directory."""
+    target = BUILD / "test_settings.exe"
+    compile_target(target, "tests/settings.cpp")
+    subprocess.run([target, tmp_path], check=True, timeout=10)

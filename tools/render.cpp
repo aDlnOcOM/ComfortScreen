@@ -31,7 +31,12 @@ bool render() {
                 Bitmap panel(w, h, PixelFormat32bppPARGB);
                 {
                     Graphics g(&panel);
-                    const View view{float(i % 2), float(i / 2)};
+                    View view{float(i % 2), float(i / 2)};
+                    if (i >= 2) {
+                        view.profile = i - 2;
+                        view.gray = 1;
+                        view.levels = {85, 50};
+                    }
                     drawPanel(g, float(scale), view);
                 }
                 canvas.DrawImage(&panel, (i % 2) * (w + 12 * scale), (i / 2) * (h + 12 * scale), w, h);

@@ -6,7 +6,7 @@
 namespace comfort {
 
 enum Command : UINT {
-    Show = 1, Grayscale, WarmScreen, Light, Medium, Strong, Animations, About, Quit
+    Show = 1, Grayscale, WarmScreen, EditGray, EditWarm, Animations, About, Quit
 };
 
 class Tray {

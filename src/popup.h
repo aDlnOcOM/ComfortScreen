@@ -31,9 +31,24 @@ private:
     UINT duration_ = 0;
 };
 
-inline int rowAt(POINT point, SIZE size) {
-    if (point.x < 0 || point.y < 0 || point.x >= size.cx || point.y >= size.cy) return -1;
-    return point.y < size.cy / 2 ? 0 : 1;
+inline RECT scaledArea(int profile, int control, SIZE size) {
+    const auto rect = area(profile, control);
+    return {MulDiv(rect.left, size.cx, panelWidth), MulDiv(rect.top, size.cy, panelHeight),
+            MulDiv(rect.right, size.cx, panelWidth), MulDiv(rect.bottom, size.cy, panelHeight)};
+}
+
+inline int controlAt(int profile, POINT point, SIZE size) {
+    for (int id = 0; id < ControlCount; ++id) {
+        const auto rect = scaledArea(profile, id, size);
+        if (PtInRect(&rect, point)) return id;
+    }
+    return None;
+}
+
+inline int sliderLevel(int x, int width) {
+    const int left = MulDiv(trackStart, width, panelWidth);
+    const int right = MulDiv(trackEnd, width, panelWidth);
+    return 1 + MulDiv(std::clamp(x, left, right) - left, 99, right - left);
 }
 
 inline POINT placePanel(POINT anchor, RECT work, SIZE size, int margin) {
@@ -50,17 +65,21 @@ class Popup {
 public:
     static constexpr UINT_PTR timer = 1;
     void attach(HWND window);
-    void show(POINT anchor, Modes modes, bool keyboard);
+    void show(POINT anchor, Modes modes, bool keyboard, int profile = None);
+    void navigate(int profile, bool keyboard);
     void hide();
     void sync(Modes modes);
     void draw();
     void position(POINT anchor);
     bool open() const { return opacity_.on(); }
-    int hit(POINT pt) const { return open() ? rowAt(pt, size_) : -1; }
-    void hover(int row);
-    void press(int row);
+    int hit(POINT pt) const { return open() ? controlAt(view_.profile, pt, size_) : None; }
+    int profile() const { return view_.profile; }
+    bool dragging() const { return view_.pressed == Slider; }
+    int levelAt(int x) const { return sliderLevel(x, size_.cx); }
+    void hover(int control);
+    void press(int control);
     int release();
-    void select(int row);
+    void select(int control);
     int selection() const { return view_.focus; }
     bool animations = true;
 
