@@ -10,3 +10,10 @@ def test_desktop_filters() -> None:
     target = BUILD / "test_filters.exe"
     compile_target(target, "tests/filters.cpp")
     subprocess.run([target], check=True, timeout=10)
+
+
+def test_popup() -> None:
+    """Check row boundaries, monitor bounds and interruption of animations."""
+    target = BUILD / "test_popup.exe"
+    compile_target(target, "tests/popup.cpp", "src/popup.cpp", "src/panel.cpp")
+    subprocess.run([target], check=True, timeout=10)
