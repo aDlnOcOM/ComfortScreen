@@ -1,6 +1,8 @@
 # ComfortScreen
 
-Утилита для Windows 10/11 x64. Запустите `dist\ComfortScreen.exe`, чтобы открыть панель у значка в трее. Установка и отдельная среда выполнения не нужны. При каждом запуске оба фильтра выключены.
+**[Скачать ComfortScreen.exe для Windows 10/11 x64](https://github.com/aDlnOcOM/ComfortScreen/releases/latest/download/ComfortScreen.exe)** · [Релиз и контрольная сумма SHA-256](https://github.com/aDlnOcOM/ComfortScreen/releases/latest)
+
+Запустите `ComfortScreen.exe`, чтобы открыть панель у значка в трее. Установка и отдельная среда выполнения не нужны. При каждом запуске оба фильтра выключены.
 
 <img src="docs/panel.png" width="372" alt="Четыре состояния панели ComfortScreen с переключателями Grayscale и Warm Screen">
 
