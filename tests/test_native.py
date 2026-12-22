@@ -16,7 +16,7 @@ def test_desktop_filters() -> None:
 def test_popup() -> None:
     """Check row bounds, animations, real switch pixels and tray icons at four DPIs."""
     target = BUILD / "test_popup.exe"
-    compile_target(target, "tests/popup.cpp", "src/popup.cpp", "src/panel.cpp")
+    compile_target(target, "tests/test_popup.cpp", "src/popup.cpp", "src/panel.cpp")
     subprocess.run([target], check=True, timeout=10)
 
 
@@ -25,3 +25,10 @@ def test_settings(tmp_path: Path) -> None:
     target = BUILD / "test_settings.exe"
     compile_target(target, "tests/settings.cpp")
     subprocess.run([target, tmp_path], check=True, timeout=10)
+
+
+def test_brightness() -> None:
+    """Check independent display jobs, hotplug, hardware ranges and unsupported screens."""
+    target = BUILD / "test_brightness.exe"
+    compile_target(target, "tests/test_brightness.cpp", "src/brightness.cpp")
+    subprocess.run([target], check=True, timeout=15)

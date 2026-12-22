@@ -6,7 +6,8 @@ using namespace comfort;
 
 void verifyPixels(float scale, View view) {
     const int width = int(panelWidth * scale);
-    const int height = int(panelHeight * scale);
+    const int rows = int(view.lights.size());
+    const int height = int(panelExtent(rows) * scale);
     Gdiplus::Bitmap bitmap(width, height, PixelFormat32bppPARGB);
     {
         Gdiplus::Graphics graphics(&bitmap);
@@ -20,6 +21,16 @@ void verifyPixels(float scale, View view) {
     assert(pixel(0, 0).GetA() < 32);
     assert(pixel(5, 1).GetA() == 255);
     assert(pixel(50, 32).GetR() == 0);
+    for (int row = 0; row < rows; ++row) {
+        const int y = lightTop(row) + lightHeight / 2;
+        assert(pixel(25, lightTop(row) - 2).GetA() == 0);
+        assert(pixel(35, y).GetA() == 255);
+        const int value = view.lights[row].value;
+        if (value >= 0) {
+            const int x = lightStart + MulDiv(value, lightEnd - lightStart, 100);
+            assert(pixel(x, y - 3).GetR() == 255);
+        }
+    }
     auto checkSwitch = [&](int left, int y, bool on) {
         assert(pixel(left + 9, y).GetR() == 255);
         assert(pixel(left + 23, y).GetR() == 0);
@@ -64,6 +75,14 @@ int main() {
     assert(sliderLevel(-100, size.cx) == 1);
     assert(sliderLevel(87, size.cx) == 51);
     assert(sliderLevel(300, size.cx) == 100);
+    const SIZE dual{225, 190};
+    assert(controlAt(None, {140, 99}, dual, 2) == WarmSwitch);
+    assert(controlAt(None, {140, 102}, dual, 2) == None);
+    assert(controlAt(None, {140, 105}, dual, 2) == ControlCount);
+    assert(controlAt(1, {140, 149}, dual, 2) == None);
+    assert(controlAt(1, {140, 150}, dual, 2) == ControlCount + 1);
+    assert(sliderLevel(0, dual.cx, true) == 0);
+    assert(sliderLevel(225, dual.cx, true) == 100);
 
     const RECT work{-1920, -100, 0, 940};
     const POINT lower = placePanel({-3, 965}, work, size, 12);
@@ -85,6 +104,14 @@ int main() {
     Gdiplus::GdiplusStartupInput input;
     assert(Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok);
     for (float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+        View home;
+        home.lights = {{1, 100}};
+        verifyPixels(scale, home);
+        home.lights = {{1, 72}, {2, 0}};
+        verifyPixels(scale, home);
+        home.profile = 1;
+        home.lights = {{1, unavailable}, {2, reading}, {3, 50}};
+        verifyPixels(scale, home);
         for (int i = 0; i < 4; ++i) {
             View view{float(i % 2), float(i / 2)};
             verifyPixels(scale, view);

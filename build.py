@@ -85,6 +85,10 @@ def compile_target(output: Path, *sources: str | Path, gui: bool = False) -> Non
             "shell32.lib",
             "comctl32.lib",
             "magnification.lib",
+            "dxva2.lib",
+            "ole32.lib",
+            "oleaut32.lib",
+            "wbemuuid.lib",
         ],
         cwd=workdir,
         env=msvc_environment(),
@@ -129,6 +133,7 @@ def build_app() -> Path:
     compile_target(
         target,
         "src/main.cpp",
+        "src/brightness.cpp",
         "src/popup.cpp",
         "src/panel.cpp",
         "src/tray.cpp",
@@ -154,7 +159,7 @@ def main() -> None:
     target = build_app()
     if args.check_desktop:
         test = BUILD / "test_desktop.exe"
-        compile_target(test, "tests/desktop.cpp")
+        compile_target(test, "tests/desktop.cpp", "src/brightness.cpp")
         with TemporaryDirectory(dir=BUILD) as local:
             subprocess.run([test, target, local], check=True)
 

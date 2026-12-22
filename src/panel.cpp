@@ -68,31 +68,69 @@ void highlight(Graphics& g, const View& view, int control) {
     const float x = float(box.left + 2), y = float(box.top + 4);
     const float w = float(box.right - box.left - 4);
     SolidBrush fill(mono(view.pressed == control ? 66 : 36));
-    roundRect(g, fill, x, y, w, 32, 3);
+    const float h = float(box.bottom - box.top - 8);
+    roundRect(g, fill, x, y, w, h, 3);
     if (view.focus == control) {
         SolidBrush white(mono(255));
-        g.FillRectangle(&white, x + 2, y + 30, w - 4, 1.5f);
+        g.FillRectangle(&white, x + 2, y + h - 2, w - 4, 1.5f);
     }
+}
+
+void track(Graphics& g, float start, float end, float y, float percent, bool pressed) {
+    const float x = start + percent * (end - start);
+    SolidBrush white(mono(255)), rest(mono(100)), black(mono(0));
+    roundRect(g, rest, start, y - 1.5f, end - start, 3, 1.5f);
+    g.FillRectangle(&white, start, y - 1.5f, x - start, 3.0f);
+    const float r = pressed ? 7.0f : 6.0f;
+    g.FillEllipse(&black, x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2);
+    g.FillEllipse(&white, x - r, y - r, r * 2, r * 2);
+}
+
+void percentage(Graphics& g, Font& font, StringFormat& style, int value, float y) {
+    SolidBrush white(mono(255));
+    wchar_t text[8]{};
+    swprintf_s(text, L"%d%%", value);
+    style.SetAlignment(StringAlignmentFar);
+    g.DrawString(text, -1, &font, RectF(133, y - 13, 37, 26), &style, &white);
 }
 
 void adjust(Graphics& g, const View& view, Font& font, StringFormat& style) {
     const int value = view.levels.forRow(view.profile);
-    const float x = trackStart + (value - 1) * (trackEnd - trackStart) / 99.0f;
-    SolidBrush white(mono(255)), rest(mono(100)), black(mono(0));
     Pen sign(mono(255), 1.6f);
     g.DrawLine(&sign, 11, 59, 21, 59);
     g.DrawLine(&sign, 118, 59, 128, 59);
     g.DrawLine(&sign, 123, 54, 123, 64);
-    roundRect(g, rest, trackStart, 57.5f, trackEnd - trackStart, 3, 1.5f);
-    g.FillRectangle(&white, float(trackStart), 57.5f, x - trackStart, 3.0f);
-    const float r = view.pressed == Slider ? 7.0f : 6.0f;
-    g.FillEllipse(&black, x - r - 1, 58 - r, r * 2 + 2, r * 2 + 2);
-    g.FillEllipse(&white, x - r, 59 - r, r * 2, r * 2);
+    track(g, trackStart, trackEnd, 59, (value - 1) / 99.0f, view.pressed == Slider);
+    percentage(g, font, style, value, 59);
+}
 
-    wchar_t text[8]{};
-    swprintf_s(text, L"%d%%", value);
-    style.SetAlignment(StringAlignmentFar);
-    g.DrawString(text, -1, &font, RectF(133, 46, 37, 26), &style, &white);
+void lightRow(Graphics& g, const View& view, int row, Font& font, StringFormat& style) {
+    const auto& light = view.lights[row];
+    const float y = float(lightTop(row) + lightHeight / 2);
+    SolidBrush white(mono(255)), black(mono(0));
+    if (view.lights.size() == 1) {
+        const auto state = g.Save();
+        g.TranslateTransform(0.0f, y - 59);
+        sun(g);
+        g.FillEllipse(&black, 15.2f, 56.2f, 5.6f, 5.6f);
+        g.Restore(state);
+    } else {
+        roundRect(g, white, 8, y - 8, 20, 14, 2);
+        roundRect(g, white, 14, y + 7, 8, 1.4f, .7f);
+        wchar_t number[12]{};
+        swprintf_s(number, L"%d", light.number);
+        style.SetAlignment(StringAlignmentCenter);
+        Font digit(L"Segoe UI", 11, FontStyleBold, UnitPixel);
+        g.DrawString(number, -1, &digit, RectF(8, y - 9, 20, 16), &style, &black);
+    }
+    if (light.value < 0) {
+        style.SetAlignment(StringAlignmentCenter);
+        g.DrawString(light.value == reading ? L"Reading brightness…" : L"Unavailable",
+                     -1, &font, RectF(32, y - 13, 138, 26), &style, &white);
+        return;
+    }
+    track(g, lightStart, lightEnd, y, light.value / 100.0f, view.pressed == ControlCount + row);
+    percentage(g, font, style, light.value, y);
 }
 } // namespace
 
@@ -105,6 +143,11 @@ void drawPanel(Graphics& g, float scale, const View& view) {
     roundRect(g, rim, 0, 0, panelWidth, panelHeight, 4);
     roundRect(g, black, 1, 1, panelWidth - 2, panelHeight - 2, 3);
     g.FillRectangle(&line, 10.0f, 40.0f, 160.0f, 1.0f / scale);
+    for (int i = 0; i < int(view.lights.size()); ++i) {
+        const float y = float(lightTop(i));
+        roundRect(g, rim, 0, y, panelWidth, lightHeight, 4);
+        roundRect(g, black, 1, y + 1, panelWidth - 2, lightHeight - 2, 3);
+    }
 
     highlight(g, view, view.focus);
     if (view.hover != view.focus) highlight(g, view, view.hover);
@@ -128,6 +171,8 @@ void drawPanel(Graphics& g, float scale, const View& view) {
         toggle(g, 138, 21, view.profile ? view.warm : view.gray, view.pressed == view.profile);
         adjust(g, view, font, style);
     }
+    for (int i = 0; i < int(view.lights.size()); ++i)
+        lightRow(g, view, i, font, style);
 }
 
 void drawIcon(Graphics& g, int size, Modes modes) {

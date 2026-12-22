@@ -66,11 +66,13 @@ private:
     Popup popup_;
     Tray tray_;
     Filters filters_;
+    Brightness brightness_;
     UINT taskbarCreated_ = 0;
     ULONGLONG ignoreSelectUntil_ = 0;
     bool inMenu_ = false;
     bool settingsDirty_ = false;
     int wheelDelta_ = 0;
+    int wheelControl_ = None;
 
     static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* app = reinterpret_cast<Application*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
@@ -94,7 +96,8 @@ private:
     void show(bool keyboard, int profile = None) {
         refresh();
         wheelDelta_ = 0;
-        popup_.show(tray_.anchor(), filters_.modes(), keyboard, profile);
+        brightness_.refresh(window_, enumerateDisplays());
+        popup_.show(tray_.anchor(), filters_.modes(), keyboard, profile, brightness_.rows());
     }
 
     void saveSettings() {
@@ -140,6 +143,34 @@ private:
         setLevel(filters_.modes().levels.forRow(popup_.profile()) + step);
     }
 
+    void setBrightness(int control, int value) {
+        if (brightness_.set(control - ControlCount, value)) popup_.lights(brightness_.rows());
+    }
+
+    void adjustBrightness(int control, int delta) {
+        const int row = control - ControlCount;
+        if (row < 0 || row >= brightness_.count()) return;
+        setBrightness(control, brightness_.rows()[row].value + delta);
+    }
+
+    void drag(int x) {
+        if (popup_.pressed() >= ControlCount) setBrightness(popup_.pressed(), popup_.levelAt(x));
+        else if (popup_.pressed() == Slider) setLevel(popup_.levelAt(x));
+    }
+
+    void scroll(POINT cursor, int delta) {
+        ScreenToClient(window_, &cursor);
+        const int target = popup_.hit(cursor);
+        if (target == None || (target < ControlCount && popup_.profile() == None)) return;
+        if (target != wheelControl_) wheelDelta_ = 0;
+        wheelControl_ = target;
+        wheelDelta_ += delta;
+        const int step = 5 * (wheelDelta_ / WHEEL_DELTA);
+        wheelDelta_ %= WHEEL_DELTA;
+        if (target >= ControlCount) adjustBrightness(target, step);
+        else adjust(step);
+    }
+
     void activate(int control, bool keyboard) {
         switch (control) {
         case GraySwitch: case WarmSwitch: toggle(control); break;
@@ -180,7 +211,7 @@ private:
             saveSettings();
             break;
         case About:
-            MessageBox(window_, L"ComfortScreen 0.2.0\n\n"
+            MessageBox(window_, L"ComfortScreen 0.3.0\n\n"
                        L"Select a row to toggle it or use its arrow to adjust the intensity.\n"
                        L"Quit to restore the original colors.",
                        name, MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
@@ -196,17 +227,29 @@ private:
             const int home[] = {GraySwitch, GraySettings, WarmSwitch, WarmSettings};
             const int editor[] = {Back, profile, Decrease, Slider, Increase, Reset};
             const int* order = profile == None ? home : editor;
-            const int count = profile == None ? 4 : 6;
+            const int base = profile == None ? 4 : 6;
+            const int count = base + brightness_.count();
             const bool reverse = GetKeyState(VK_SHIFT) < 0;
-            int index = 0;
-            while (index < count && order[index] != selected) ++index;
+            int index = selected >= ControlCount ? base + selected - ControlCount : 0;
+            while (index < base && order[index] != selected) ++index;
+            if (selected == None) index = count;
             if (index == count) index = reverse ? 0 : count - 1;
-            popup_.select(order[(index + (reverse ? count - 1 : 1)) % count]);
+            index = (index + (reverse ? count - 1 : 1)) % count;
+            popup_.select(index < base ? order[index] : ControlCount + index - base);
             return;
         }
         if (key == VK_ESCAPE || key == VK_BACK) {
             if (profile == None) popup_.hide();
             else activate(Back, true);
+        } else if (selected >= ControlCount) {
+            switch (key) {
+            case VK_LEFT: case VK_DOWN: adjustBrightness(selected, -1); break;
+            case VK_RIGHT: case VK_UP: adjustBrightness(selected, 1); break;
+            case VK_PRIOR: adjustBrightness(selected, 10); break;
+            case VK_NEXT: adjustBrightness(selected, -10); break;
+            case VK_HOME: setBrightness(selected, 0); break;
+            case VK_END: setBrightness(selected, 100); break;
+            }
         } else if (key == VK_RETURN || key == VK_SPACE) {
             if (selected == None) popup_.select(profile == None ? GraySwitch : Slider);
             activate(popup_.selection(), true);
@@ -235,6 +278,9 @@ private:
             return 0;
         }
         switch (msg) {
+        case Brightness::updated:
+            if (brightness_.receive(wp, int(lp))) popup_.lights(brightness_.rows());
+            return 0;
         case reopen:
             show(true);
             return 0;
@@ -270,27 +316,31 @@ private:
             }
             break;
         case WM_MOUSEMOVE:
-            if (popup_.dragging()) setLevel(popup_.levelAt(GET_X_LPARAM(lp)));
+            if (popup_.dragging()) drag(GET_X_LPARAM(lp));
             else popup_.hover(popup_.hit(coordinates(lp)));
             return 0;
         case WM_MOUSELEAVE:
             popup_.hover(-1);
             return 0;
         case WM_MOUSEWHEEL:
-            if (popup_.open() && popup_.profile() != None) {
-                wheelDelta_ += GET_WHEEL_DELTA_WPARAM(wp);
-                adjust(5 * (wheelDelta_ / WHEEL_DELTA));
-                wheelDelta_ %= WHEEL_DELTA;
+            if (popup_.open() && !popup_.dragging()) scroll(coordinates(lp), GET_WHEEL_DELTA_WPARAM(wp));
+            return 0;
+        case WM_LBUTTONDOWN: {
+            const auto pt = coordinates(lp);
+            const int control = popup_.hit(pt);
+            if (control >= ControlCount && !popup_.onTrack(pt.x)) {
+                popup_.select(control);
+                return 0;
             }
+            popup_.press(control);
+            drag(pt.x);
             return 0;
-        case WM_LBUTTONDOWN:
-            popup_.press(popup_.hit(coordinates(lp)));
-            if (popup_.dragging()) setLevel(popup_.levelAt(GET_X_LPARAM(lp)));
-            return 0;
+        }
         case WM_LBUTTONUP: {
-            if (popup_.dragging()) setLevel(popup_.levelAt(GET_X_LPARAM(lp)));
+            drag(GET_X_LPARAM(lp));
             const int control = popup_.release();
             if (control == Slider) saveSettings();
+            else if (control >= ControlCount) popup_.select(control);
             else if (control != None && control == popup_.hit(coordinates(lp)))
                 activate(control, false);
             return 0;

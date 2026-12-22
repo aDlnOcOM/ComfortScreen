@@ -20,16 +20,21 @@ void Popup::updateTips(bool create) {
         L"Increase by 5 percentage points", L"Restore default intensity (R)"
     };
     SendMessage(tips_, TTM_POP, 0, 0);
-    for (int id = 0; id < ControlCount; ++id) {
+    static wchar_t lightTip[] = L"Display brightness · Drag, scroll or use the arrow keys";
+    const int rows = int(view_.lights.size());
+    for (int id = 0; id < std::max(tipCount_, ControlCount + rows); ++id) {
         TOOLINFO info{};
         info.cbSize = sizeof(info);
         info.hwnd = window_;
         info.uFlags = TTF_SUBCLASS;
         info.uId = id + 1;
-        info.lpszText = tips[id];
-        info.rect = scaledArea(view_.profile, id, size_);
-        SendMessage(tips_, create ? TTM_ADDTOOL : TTM_NEWTOOLRECT, 0, LPARAM(&info));
+        info.lpszText = id < ControlCount ? tips[id] : lightTip;
+        info.rect = scaledArea(view_.profile, id, size_, rows);
+        const auto message = id >= ControlCount + rows ? TTM_DELTOOL :
+                             create || id >= tipCount_ ? TTM_ADDTOOL : TTM_NEWTOOLRECT;
+        SendMessage(tips_, message, 0, LPARAM(&info));
     }
+    tipCount_ = ControlCount + rows;
 }
 
 bool Popup::canAnimate() const {
@@ -50,7 +55,8 @@ void Popup::position(POINT anchor) {
     }
     const int dpi = GetDpiForWindow(window_);
     scale_ = dpi / 96.0f;
-    size_ = {MulDiv(panelWidth, dpi, 96), MulDiv(panelHeight, dpi, 96)};
+    const int height = panelExtent(int(view_.lights.size()));
+    size_ = {MulDiv(panelWidth, dpi, 96), MulDiv(height, dpi, 96)};
     const auto pos = placePanel(anchor, info.rcWork, size_, MulDiv(10, dpi, 96));
     SetWindowPos(window_, HWND_TOPMOST, pos.x, pos.y, size_.cx, size_.cy, SWP_NOACTIVATE);
     if (tips_) updateTips(false);
@@ -65,8 +71,16 @@ void Popup::navigate(int profile, bool keyboard) {
     draw();
 }
 
-void Popup::show(POINT anchor, Modes modes, bool keyboard, int profile) {
+void Popup::lights(const std::vector<Light>& values) {
+    if (values.size() != view_.lights.size()) return;
+    view_.lights = values;
+    if (open()) draw();
+}
+
+void Popup::show(POINT anchor, Modes modes, bool keyboard, int profile, const std::vector<Light>& values) {
+    if (GetCapture() == window_) ReleaseCapture();
     view_ = {};
+    view_.lights = values;
     view_.profile = profile;
     view_.levels = modes.levels;
     view_.focus = keyboard ? (profile == None ? GraySwitch : Slider) : None;

@@ -31,24 +31,26 @@ private:
     UINT duration_ = 0;
 };
 
-inline RECT scaledArea(int profile, int control, SIZE size) {
+inline RECT scaledArea(int profile, int control, SIZE size, int rows = 0) {
     const auto rect = area(profile, control);
-    return {MulDiv(rect.left, size.cx, panelWidth), MulDiv(rect.top, size.cy, panelHeight),
-            MulDiv(rect.right, size.cx, panelWidth), MulDiv(rect.bottom, size.cy, panelHeight)};
+    const int height = panelExtent(rows);
+    return {MulDiv(rect.left, size.cx, panelWidth), MulDiv(rect.top, size.cy, height),
+            MulDiv(rect.right, size.cx, panelWidth), MulDiv(rect.bottom, size.cy, height)};
 }
 
-inline int controlAt(int profile, POINT point, SIZE size) {
-    for (int id = 0; id < ControlCount; ++id) {
-        const auto rect = scaledArea(profile, id, size);
+inline int controlAt(int profile, POINT point, SIZE size, int rows = 0) {
+    for (int id = 0; id < ControlCount + rows; ++id) {
+        const auto rect = scaledArea(profile, id, size, rows);
         if (PtInRect(&rect, point)) return id;
     }
     return None;
 }
 
-inline int sliderLevel(int x, int width) {
-    const int left = MulDiv(trackStart, width, panelWidth);
-    const int right = MulDiv(trackEnd, width, panelWidth);
-    return 1 + MulDiv(std::clamp(x, left, right) - left, 99, right - left);
+inline int sliderLevel(int x, int width, bool brightness = false) {
+    const int left = MulDiv(brightness ? lightStart : trackStart, width, panelWidth);
+    const int right = MulDiv(brightness ? lightEnd : trackEnd, width, panelWidth);
+    const int minimum = brightness ? 0 : 1;
+    return minimum + MulDiv(std::clamp(x, left, right) - left, 100 - minimum, right - left);
 }
 
 inline POINT placePanel(POINT anchor, RECT work, SIZE size, int margin) {
@@ -65,17 +67,25 @@ class Popup {
 public:
     static constexpr UINT_PTR timer = 1;
     void attach(HWND window);
-    void show(POINT anchor, Modes modes, bool keyboard, int profile = None);
+    void show(POINT anchor, Modes modes, bool keyboard, int profile, const std::vector<Light>& lights);
+    void lights(const std::vector<Light>& values);
     void navigate(int profile, bool keyboard);
     void hide();
     void sync(Modes modes);
     void draw();
     void position(POINT anchor);
     bool open() const { return opacity_.on(); }
-    int hit(POINT pt) const { return open() ? controlAt(view_.profile, pt, size_) : None; }
+    int hit(POINT pt) const {
+        return open() ? controlAt(view_.profile, pt, size_, int(view_.lights.size())) : None;
+    }
     int profile() const { return view_.profile; }
-    bool dragging() const { return view_.pressed == Slider; }
-    int levelAt(int x) const { return sliderLevel(x, size_.cx); }
+    bool dragging() const { return view_.pressed == Slider || view_.pressed >= ControlCount; }
+    int pressed() const { return view_.pressed; }
+    int levelAt(int x) const { return sliderLevel(x, size_.cx, view_.pressed >= ControlCount); }
+    bool onTrack(int x) const {
+        return x >= MulDiv(lightStart - 7, size_.cx, panelWidth) &&
+               x <= MulDiv(lightEnd + 7, size_.cx, panelWidth);
+    }
     void hover(int control);
     void press(int control);
     int release();
@@ -89,6 +99,7 @@ private:
     void updateTips(bool create);
     HWND window_ = nullptr;
     HWND tips_ = nullptr;
+    int tipCount_ = 0;
     SIZE size_{};
     float scale_ = 1;
     View view_{};

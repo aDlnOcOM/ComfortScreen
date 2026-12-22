@@ -23,23 +23,21 @@ bool render() {
 
     for (const int scale : {1, 2}) {
         const int w = panelWidth * scale;
-        const int h = panelHeight * scale;
-        Bitmap sheet(2 * w + 12 * scale, 2 * h + 12 * scale, PixelFormat32bppPARGB);
+        const int h = panelExtent(2) * scale;
+        Bitmap sheet(2 * w + 12 * scale, h + 12 * scale, PixelFormat32bppPARGB);
         {
             Graphics canvas(&sheet);
-            for (int i = 0; i < 4; ++i) {
-                Bitmap panel(w, h, PixelFormat32bppPARGB);
+            for (int i = 0; i < 2; ++i) {
+                const int height = panelExtent(i + 1) * scale;
+                Bitmap panel(w, height, PixelFormat32bppPARGB);
                 {
                     Graphics g(&panel);
-                    View view{float(i % 2), float(i / 2)};
-                    if (i >= 2) {
-                        view.profile = i - 2;
-                        view.gray = 1;
-                        view.levels = {85, 50};
-                    }
+                    View view{float(1 - i), float(i)};
+                    view.lights.push_back({1, 72});
+                    if (i) view.lights.push_back({2, 40});
                     drawPanel(g, float(scale), view);
                 }
-                canvas.DrawImage(&panel, (i % 2) * (w + 12 * scale), (i / 2) * (h + 12 * scale), w, h);
+                canvas.DrawImage(&panel, i * (w + 12 * scale), 6 * scale, w, height);
             }
         }
         if (sheet.Save(scale == 1 ? L"preview.png" : L"preview@2x.png", &png) != Ok)

@@ -70,7 +70,9 @@ bool exercise(HWND window, HANDLE process, const wchar_t* file, const MAGCOLOREF
     GetClientRect(window, &bounds);
     const int dpi = GetDpiForWindow(window);
     std::printf("Popup %ld x %ld at %d dpi\n", bounds.right, bounds.bottom, dpi);
-    if (bounds.right != MulDiv(panelWidth, dpi, 96) || bounds.bottom != MulDiv(panelHeight, dpi, 96))
+    const int screenCount = int(enumerateDisplays().size());
+    if (!screenCount || bounds.right != MulDiv(panelWidth, dpi, 96) ||
+        bounds.bottom != MulDiv(panelExtent(screenCount), dpi, 96))
         return false;
     if (!send(window, WM_KEYDOWN, VK_ESCAPE) || !visible(window, false)) return false;
     measureIdle(process);
@@ -81,8 +83,8 @@ bool exercise(HWND window, HANDLE process, const wchar_t* file, const MAGCOLOREF
     if (!exited || !visible(window, true)) return false;
     std::puts("Hide and second launch OK");
     Sleep(250);
-    const LPARAM top = MAKELPARAM(bounds.right / 2, bounds.bottom / 4);
-    const LPARAM bottom = MAKELPARAM(bounds.right / 2, 3 * bounds.bottom / 4);
+    const LPARAM top = MAKELPARAM(bounds.right / 2, MulDiv(21, dpi, 96));
+    const LPARAM bottom = MAKELPARAM(bounds.right / 2, MulDiv(59, dpi, 96));
     if (!send(window, WM_LBUTTONDOWN, MK_LBUTTON, top) ||
         !send(window, WM_LBUTTONUP, 0, bottom) || !verify(original, {}))
         return false;
@@ -116,9 +118,11 @@ bool exercise(HWND window, HANDLE process, const wchar_t* file, const MAGCOLOREF
         !send(window, WM_LBUTTONUP, 0, point(70, 59)) || Settings::load().levels.gray != middle)
         return false;
     std::puts("Adjusting grayscale while inactive, live dragging and saving on release OK");
+    POINT wheel{MulDiv(65, dpi, 96), MulDiv(59, dpi, 96)};
+    ClientToScreen(window, &wheel);
     if (!click(155, 59) || !verify(original, {true, true}) || !click(16, 21) ||
         !click(164, 59) || !click(123, 59) || !send(window, WM_KEYDOWN, VK_RIGHT) ||
-        !send(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA)) ||
+        !send(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), MAKELPARAM(wheel.x, wheel.y)) ||
         !verify(original, {true, true, {100, 61}}))
         return false;
     const auto levels = Settings::load().levels;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "filters.h"
+#include "brightness.h"
 #include <gdiplus.h>
 
 namespace comfort {
@@ -16,9 +17,17 @@ enum Control : int {
 
 constexpr int trackStart = 33;
 constexpr int trackEnd = 106;
+constexpr int lightStart = 37, lightEnd = 127;
+constexpr int lightGap = 4, lightHeight = 32;
+constexpr int panelExtent(int rows) { return panelHeight + rows * (lightGap + lightHeight); }
+constexpr int lightTop(int row) { return panelExtent(row) + lightGap; }
 
 // Logical hit boxes also define tooltip boundaries and keyboard highlights.
 inline RECT area(int profile, int control) {
+    if (control >= ControlCount) {
+        const int y = lightTop(control - ControlCount);
+        return {0, y, panelWidth, y + lightHeight};
+    }
     if (profile < 0) {
         switch (control) {
         case GraySwitch:   return {0, 0, 151, 40};
@@ -47,6 +56,7 @@ struct View {
     int pressed = -1;
     int profile = -1;
     Levels levels{};
+    std::vector<Light> lights{};
 };
 
 void drawPanel(Gdiplus::Graphics& g, float scale, const View& view);
