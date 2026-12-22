@@ -124,8 +124,7 @@ private:
         case WarmScreen: toggle(1); break;
         case Light: case Medium: case Strong:
             modes.warmth = Warmth(command - Light);
-            if (modes.warm) change(modes);
-            else filters_.set(modes);
+            change(modes);
             break;
         case Animations:
             popup_.animations = !popup_.animations;
@@ -214,7 +213,10 @@ private:
             popup_.release();
             return 0;
         case WM_KEYDOWN:
-            if (popup_.open() && !(lp & (1L << 30))) key(wp);
+            if (popup_.open() && !(lp & (1L << 30))) {
+                if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0) menu({-1, -1});
+                else key(wp);
+            }
             return 0;
         case WM_CLOSE:
             if (!filters_.restore()) {

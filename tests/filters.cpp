@@ -49,6 +49,8 @@ int main() {
     assert(filters.restore() && writes == 0);
     assert(filters.set({true, false}));
     assert(desktop.transform[4][2] == .125f * .2126f);
+    assert(filters.set({true, false, Warmth::Strong}));
+    assert(filters.modes().warmth == Warmth::Strong && writes == 1);
     assert(filters.set({true, true}));
     assert(filters.set({false, true}));
     assert(matches(desktop, transform(original, {false, true})));

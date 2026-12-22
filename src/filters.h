@@ -60,7 +60,8 @@ public:
     }
 
     bool set(Modes next) {
-        if (!modes_.active() && !next.active()) {
+        // Changing only the saved intensity has no visible effect until warmth is on.
+        if (!modes_.warm && !next.warm && modes_.gray == next.gray) {
             modes_ = next;
             return true;
         }
