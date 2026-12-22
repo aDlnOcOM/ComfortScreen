@@ -1,5 +1,6 @@
 """Build ComfortScreen with the installed MSVC x64 toolchain."""
 
+import argparse
 import os
 import struct
 import subprocess
@@ -36,12 +37,12 @@ def msvc_environment() -> dict[str, str]:
         f'cmd.exe /d /u /c call "{init}" >nul && set',
         encoding="utf-16-le",
     )
-    return {
-        key.upper(): value
-        for line in output.splitlines()
-        if "=" in line[1:]
-        for key, value in [line.split("=", 1)]
-    }
+    environment = {}
+    for line in output.splitlines():
+        key, separator, value = line.partition("=")
+        if key and separator:
+            environment[key.upper()] = value
+    return environment
 
 
 def compile_target(output: Path, *sources: str | Path, gui: bool = False) -> None:
@@ -135,5 +136,21 @@ def build_app() -> Path:
     return target
 
 
+def main() -> None:
+    """Build the executable and optionally check filters on an interactive desktop."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check-desktop",
+        action="store_true",
+        help="briefly switch desktop colors, then verify the original matrix after exit",
+    )
+    args = parser.parse_args()
+    target = build_app()
+    if args.check_desktop:
+        test = BUILD / "test_desktop.exe"
+        compile_target(test, "tests/desktop.cpp")
+        subprocess.run([test, target], check=True)
+
+
 if __name__ == "__main__":
-    build_app()
+    main()

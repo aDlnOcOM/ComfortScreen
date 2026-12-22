@@ -13,7 +13,7 @@ def test_desktop_filters() -> None:
 
 
 def test_popup() -> None:
-    """Check row boundaries, monitor bounds and interruption of animations."""
+    """Check row bounds, animations, real switch pixels and tray icons at four DPIs."""
     target = BUILD / "test_popup.exe"
     compile_target(target, "tests/popup.cpp", "src/popup.cpp", "src/panel.cpp")
     subprocess.run([target], check=True, timeout=10)
