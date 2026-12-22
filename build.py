@@ -74,6 +74,7 @@ def compile_target(output: Path, *sources: str | Path, gui: bool = False) -> Non
             "/link",
             "/OPT:REF",
             "/OPT:ICF",
+            *(["/MANIFEST:EMBED", f"/MANIFESTINPUT:{ROOT / 'src/app.manifest'}"] if gui else []),
             "/SUBSYSTEM:WINDOWS" if gui else "/SUBSYSTEM:CONSOLE",
             "user32.lib",
             "gdi32.lib",
@@ -117,3 +118,22 @@ def render_resources() -> Path:
         check=True,
     )
     return resource
+
+
+def build_app() -> Path:
+    """Build the standalone tray application and return its absolute path."""
+    target = DIST / "ComfortScreen.exe"
+    compile_target(
+        target,
+        "src/main.cpp",
+        "src/popup.cpp",
+        "src/panel.cpp",
+        "src/tray.cpp",
+        render_resources(),
+        gui=True,
+    )
+    return target
+
+
+if __name__ == "__main__":
+    build_app()
