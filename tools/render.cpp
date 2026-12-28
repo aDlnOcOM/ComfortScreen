@@ -42,6 +42,26 @@ bool render() {
         }
         if (sheet.Save(scale == 1 ? L"preview.png" : L"preview@2x.png", &png) != Ok)
             return false;
+
+        const int frameHeight = panelExtent(1) * scale;
+        Bitmap pages(3 * w + 20 * scale, frameHeight, PixelFormat32bppPARGB);
+        {
+            Graphics canvas(&pages);
+            for (int i = 0; i < 3; ++i) {
+                Bitmap frame(w, frameHeight, PixelFormat32bppPARGB);
+                {
+                    Graphics g(&frame);
+                    View view{};
+                    view.gray = 1;
+                    view.profile = grayPages[i];
+                    view.lights.push_back({1, 72});
+                    drawPanel(g, float(scale), view);
+                }
+                canvas.DrawImage(&frame, i * (w + 10 * scale), 0, w, frameHeight);
+            }
+        }
+        if (pages.Save(scale == 1 ? L"grayscale.png" : L"grayscale@2x.png", &png) != Ok)
+            return false;
     }
     return true;
 }

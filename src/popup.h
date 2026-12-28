@@ -46,11 +46,12 @@ inline int controlAt(int profile, POINT point, SIZE size, int rows = 0) {
     return None;
 }
 
-inline int sliderLevel(int x, int width, bool brightness = false) {
+inline int sliderLevel(int x, int width, bool brightness = false, int page = Intensity) {
     const int left = MulDiv(brightness ? lightStart : trackStart, width, panelWidth);
     const int right = MulDiv(brightness ? lightEnd : trackEnd, width, panelWidth);
-    const int minimum = brightness ? 0 : 1;
-    return minimum + MulDiv(std::clamp(x, left, right) - left, 100 - minimum, right - left);
+    const auto range = brightness ? Setting{0, 100, 0} : setting({}, page);
+    return range.minimum + MulDiv(std::clamp(x, left, right) - left,
+                                  range.maximum - range.minimum, right - left);
 }
 
 inline POINT placePanel(POINT anchor, RECT work, SIZE size, int margin) {
@@ -81,7 +82,7 @@ public:
     int profile() const { return view_.profile; }
     bool dragging() const { return view_.pressed == Slider || view_.pressed >= ControlCount; }
     int pressed() const { return view_.pressed; }
-    int levelAt(int x) const { return sliderLevel(x, size_.cx, view_.pressed >= ControlCount); }
+    int levelAt(int x) const { return sliderLevel(x, size_.cx, view_.pressed >= ControlCount, view_.profile); }
     bool onTrack(int x) const {
         return x >= MulDiv(lightStart - 7, size_.cx, panelWidth) &&
                x <= MulDiv(lightEnd + 7, size_.cx, panelWidth);
@@ -92,10 +93,10 @@ public:
     void select(int control);
     int selection() const { return view_.focus; }
     bool animations = true;
+    bool canAnimate() const;
 
 private:
     bool present(BYTE alpha);
-    bool canAnimate() const;
     void updateTips(bool create);
     HWND window_ = nullptr;
     HWND tips_ = nullptr;

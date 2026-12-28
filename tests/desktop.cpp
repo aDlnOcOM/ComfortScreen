@@ -30,17 +30,25 @@ bool visible(HWND window, bool state) {
 }
 
 bool send(HWND window, UINT message, WPARAM wp, LPARAM lp = 0) {
+    if (!IsWindowVisible(window)) {
+        std::fprintf(stderr, "Panel was hidden before message %u (key/button %llu)\n",
+                     message, static_cast<unsigned long long>(wp));
+        return false;
+    }
     return SendMessageTimeout(window, message, wp, lp, SMTO_ABORTIFHUNG | SMTO_BLOCK,
                               1500, nullptr) != 0;
 }
 
 bool verify(const MAGCOLOREFFECT& original, Modes modes) {
     MAGCOLOREFFECT current{};
-    for (int i = 0; i < 15; ++i) {
+    for (int i = 0; i < 70; ++i) {
         if (MagGetFullscreenColorEffect(&current) && matches(current, transform(original, modes)))
             return true;
         Sleep(15);
     }
+    std::fprintf(stderr, "Expected gray=%d warm=%d gray level=%d white=%d algorithm=%d\n",
+                 modes.gray, modes.warm, modes.levels.gray, modes.levels.protection,
+                 int(modes.levels.algorithm));
     std::fprintf(stderr, "Unexpected desktop matrix, row 1 = %.4f %.4f %.4f\n",
                  current.transform[0][0], current.transform[0][1], current.transform[0][2]);
     return false;
@@ -120,8 +128,19 @@ bool exercise(HWND window, HANDLE process, const wchar_t* file, const MAGCOLOREF
     std::puts("Adjusting grayscale while inactive, live dragging and saving on release OK");
     POINT wheel{MulDiv(65, dpi, 96), MulDiv(59, dpi, 96)};
     ClientToScreen(window, &wheel);
-    if (!click(155, 59) || !verify(original, {true, true}) || !click(16, 21) ||
-        !click(164, 59) || !click(123, 59) || !send(window, WM_KEYDOWN, VK_RIGHT) ||
+    if (!click(155, 59) || !verify(original, {true, true}) || !click(127, 21) ||
+        !send(window, WM_KEYDOWN, VK_HOME) || !verify(original, {true, true, {100, 50, 0}}) ||
+        Settings::load().levels.protection != 0 || !send(window, WM_KEYDOWN, VK_END) ||
+        !verify(original, {true, true, {100, 50, 30}}) || !click(155, 59) ||
+        !verify(original, {true, true}) || !click(127, 21))
+        return false;
+    if (!click(162, 59) || !verify(original, {true, true, {100, 50, 15, Algorithm::Standard}}) ||
+        !click(162, 59) || !verify(original, {true, true, {100, 50, 15, Algorithm::Average}}) ||
+        Settings::load().levels.algorithm != Algorithm::Average ||
+        !click(90, 59) || !verify(original, {true, true}) || !click(16, 21))
+        return false;
+    std::puts("White protection, all three algorithms and settings persistence OK");
+    if (!click(164, 59) || !click(123, 59) || !send(window, WM_KEYDOWN, VK_RIGHT) ||
         !send(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), MAKELPARAM(wheel.x, wheel.y)) ||
         !verify(original, {true, true, {100, 61}}))
         return false;
@@ -131,8 +150,10 @@ bool exercise(HWND window, HANDLE process, const wchar_t* file, const MAGCOLOREF
         !click(130, 21) || !verify(original, {false, true}))
         return false;
     std::puts("Warmth levels, mouse wheel, keys and independent resets OK");
-    return send(window, WM_KEYDOWN, VK_ESCAPE) && visible(window, false) &&
-           verify(original, {false, true});
+    if (!click(130, 21) || !send(window, WM_KEYDOWN, VK_ESCAPE) ||
+        !visible(window, false) || !verify(original, {true, true})) return false;
+    std::puts("Grayscale transition completes with panel hidden");
+    return true;
 }
 } // namespace
 

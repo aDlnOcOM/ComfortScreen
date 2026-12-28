@@ -20,6 +20,10 @@ struct Settings {
         };
         result.levels.gray = readLevel(L"Grayscale", result.levels.gray);
         result.levels.warm = readLevel(L"WarmScreen", result.levels.warm);
+        const UINT protection = GetPrivateProfileInt(L"Profiles", L"WhiteProtection", 15, file);
+        if (protection <= maxProtection) result.levels.protection = int(protection);
+        const UINT algorithm = GetPrivateProfileInt(L"Profiles", L"Algorithm", 2, file);
+        if (algorithm <= UINT(Algorithm::Balanced)) result.levels.algorithm = Algorithm(algorithm);
         result.animations = GetPrivateProfileInt(L"Profiles", L"Animations", 1, file) != 0;
         return result;
     }
@@ -27,10 +31,12 @@ struct Settings {
     bool save() const {
         wchar_t file[MAX_PATH]{};
         if (!path(file, true)) return false;
-        wchar_t entries[96]{};
+        wchar_t entries[160]{};
         // WritePrivateProfileSection expects a double-NUL terminated list.
-        swprintf_s(entries, L"Grayscale=%d%cWarmScreen=%d%cAnimations=%d%c",
-                   levels.gray, 0, levels.warm, 0, int(animations), 0);
+        swprintf_s(entries, L"Grayscale=%d%cWarmScreen=%d%cAnimations=%d%c"
+                            L"WhiteProtection=%d%cAlgorithm=%d%c",
+                   levels.gray, 0, levels.warm, 0, int(animations), 0,
+                   levels.protection, 0, int(levels.algorithm), 0);
         return WritePrivateProfileSection(L"Profiles", entries, file) != FALSE;
     }
 

@@ -67,6 +67,10 @@ UINT Tray::menu(POINT at, Modes modes, bool animations) {
     wchar_t label[64]{};
     swprintf_s(label, L"&Grayscale\t%d%%", modes.levels.gray);
     AppendMenu(settings, MF_STRING, EditGray, label);
+    swprintf_s(label, L"White &Protection\t%d%%", modes.levels.protection);
+    AppendMenu(settings, MF_STRING, EditWhite, label);
+    swprintf_s(label, L"A&lgorithm\t%s", algorithmNames[int(modes.levels.algorithm)]);
+    AppendMenu(settings, MF_STRING, EditAlgorithm, label);
     swprintf_s(label, L"&Warm Screen\t%d%%", modes.levels.warm);
     AppendMenu(settings, MF_STRING, EditWarm, label);
     AppendMenu(settings, MF_SEPARATOR, 0, nullptr);

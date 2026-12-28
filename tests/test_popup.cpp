@@ -41,11 +41,14 @@ void verifyPixels(float scale, View view) {
         checkSwitch(114, 59, view.warm != 0);
         assert(pixel(18, 59).GetR() == 255);
     } else {
-        checkSwitch(138, 21, (view.profile ? view.warm : view.gray) != 0);
-        const int x = trackStart + MulDiv(view.levels.forRow(view.profile) - 1,
-                                          trackEnd - trackStart, 99);
-        assert(pixel(x, 59).GetR() == 255);
-        assert(pixel(x, 55).GetR() == 255);
+        checkSwitch(138, 21, (view.profile == Warmth ? view.warm : view.gray) != 0);
+        if (view.profile != GrayAlgorithm) {
+            const auto range = setting(view.levels, view.profile);
+            const int x = trackStart + MulDiv(range.value - range.minimum,
+                                              trackEnd - trackStart, range.maximum - range.minimum);
+            assert(pixel(x, 59).GetR() == 255);
+            assert(pixel(x, 55).GetR() == 255);
+        }
     }
     for (int y = 0; y < height; y += 2) {
         for (int x = 0; x < width; x += 2) {
@@ -72,6 +75,15 @@ int main() {
     assert(controlAt(0, {87, 75}, size) == Slider);
     assert(controlAt(0, {153, 75}, size) == Increase);
     assert(controlAt(1, {190, 75}, size) == Reset);
+    assert(controlAt(Intensity, {155, 20}, size) == NextPage);
+    assert(controlAt(WhiteProtection, {155, 20}, size) == NextPage);
+    assert(controlAt(WhiteProtection, {185, 20}, size) == GraySwitch);
+    assert(controlAt(GrayAlgorithm, {20, 75}, size) == PreviousAlgorithm);
+    assert(controlAt(GrayAlgorithm, {110, 75}, size) == ResetAlgorithm);
+    assert(controlAt(GrayAlgorithm, {195, 75}, size) == NextAlgorithm);
+    assert(nextPage(GrayAlgorithm) == Intensity && nextPage(Intensity, -1) == GrayAlgorithm);
+    assert(sliderLevel(0, size.cx, false, WhiteProtection) == 0);
+    assert(sliderLevel(size.cx, size.cx, false, WhiteProtection) == 30);
     assert(sliderLevel(-100, size.cx) == 1);
     assert(sliderLevel(87, size.cx) == 51);
     assert(sliderLevel(300, size.cx) == 100);
@@ -115,9 +127,9 @@ int main() {
         for (int i = 0; i < 4; ++i) {
             View view{float(i % 2), float(i / 2)};
             verifyPixels(scale, view);
-            for (int profile : {0, 1}) {
+            for (int profile : {Intensity, Warmth, WhiteProtection, GrayAlgorithm}) {
                 view.profile = profile;
-                view.levels = {i == 0 ? 1 : 100, 50};
+                view.levels = {i == 0 ? 1 : 100, 50, i * 10, Algorithm(i % 3)};
                 verifyPixels(scale, view);
             }
             HICON icon = trayIcon(int(16 * scale), {bool(i & 1), bool(i & 2)});

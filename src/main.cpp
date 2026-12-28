@@ -11,6 +11,7 @@ namespace {
 constexpr wchar_t name[] = L"ComfortScreen";
 constexpr wchar_t windowClass[] = L"ComfortScreen.TrayPanel";
 constexpr UINT reopen = WM_APP + 2;
+constexpr UINT_PTR colorTimer = 2;
 
 void error(const wchar_t* message) {
     MessageBox(nullptr, message, name, MB_OK | MB_ICONERROR | MB_TOPMOST);
@@ -107,13 +108,31 @@ private:
             error(L"Could not save settings. Changes will only apply to this session.");
     }
 
+    void colorFrame(bool finish = false) {
+        const bool success = filters_.advance(GetTickCount64(), finish);
+        if (!success) filters_.restore();
+        if (!filters_.transitioning()) {
+            KillTimer(window_, colorTimer);
+            popup_.sync(filters_.modes());
+            tray_.update(filters_.modes());
+        }
+        if (!success) error(L"Windows could not complete the color transition. Please retry.");
+    }
+
     void change(Modes modes) {
         const auto old = filters_.modes();
-        const bool success = filters_.set(modes);
+        const bool fade = old.gray != modes.gray ||
+                          (modes.gray && old.levels.algorithm != modes.levels.algorithm);
+        const bool success = filters_.set(modes, fade && popup_.canAnimate() ? transitionMs : 0);
+        if (filters_.transitioning()) {
+            if (!SetTimer(window_, colorTimer, 16, nullptr)) colorFrame(true);
+        } else {
+            KillTimer(window_, colorTimer);
+        }
         const auto current = filters_.modes();
         popup_.sync(current);
         if (old.gray != current.gray || old.warm != current.warm) tray_.update(current);
-        if (old.levels.gray != current.levels.gray || old.levels.warm != current.levels.warm) {
+        if (!old.levels.sameGray(current.levels) || old.levels.warm != current.levels.warm) {
             settingsDirty_ = true;
             if (!popup_.dragging()) saveSettings();
         }
@@ -130,17 +149,29 @@ private:
     }
 
     void setLevel(int value) {
-        if (popup_.profile() == None) return;
+        const int page = popup_.profile();
+        if (page == None) return;
         auto modes = filters_.modes();
-        int& level = popup_.profile() == 0 ? modes.levels.gray : modes.levels.warm;
-        value = std::clamp(value, 1, 100);
-        if (value == level) return;
-        level = value;
+        const auto range = setting(modes.levels, page);
+        value = std::clamp(value, range.minimum, range.maximum);
+        if (value == range.value) return;
+        switch (page) {
+        case Intensity: modes.levels.gray = value; break;
+        case Warmth: modes.levels.warm = value; break;
+        case WhiteProtection: modes.levels.protection = value; break;
+        case GrayAlgorithm: modes.levels.algorithm = Algorithm(value); break;
+        }
         change(modes);
     }
 
     void adjust(int step) {
-        setLevel(filters_.modes().levels.forRow(popup_.profile()) + step);
+        const auto range = setting(filters_.modes().levels, popup_.profile());
+        if (popup_.profile() == GrayAlgorithm) {
+            const int direction = (step > 0) - (step < 0);
+            setLevel((range.value + direction + 3) % 3);
+        } else {
+            setLevel(range.value + step);
+        }
     }
 
     void setBrightness(int control, int value) {
@@ -179,10 +210,13 @@ private:
             popup_.navigate(control - GraySettings, keyboard);
             break;
         case Back: popup_.navigate(None, keyboard); break;
+        case NextPage: popup_.navigate(nextPage(popup_.profile()), keyboard); break;
+        case PreviousAlgorithm: adjust(-1); break;
+        case NextAlgorithm: adjust(1); break;
         case Decrease: adjust(-5); break;
         case Increase: adjust(5); break;
-        case Reset: setLevel(Levels{}.forRow(popup_.profile())); break;
-        case Slider: toggle(popup_.profile()); break;
+        case Reset: case ResetAlgorithm: setLevel(setting({}, popup_.profile()).value); break;
+        case Slider: toggle(popup_.profile() == Warmth ? WarmSwitch : GraySwitch); break;
         }
     }
 
@@ -204,14 +238,17 @@ private:
         case WarmScreen: toggle(1); break;
         case EditGray: show(true, 0); break;
         case EditWarm: show(true, 1); break;
+        case EditWhite: show(true, WhiteProtection); break;
+        case EditAlgorithm: show(true, GrayAlgorithm); break;
         case Animations:
             popup_.animations = !popup_.animations;
+            if (!popup_.animations && filters_.transitioning()) colorFrame(true);
             popup_.sync(modes);
             settingsDirty_ = true;
             saveSettings();
             break;
         case About:
-            MessageBox(window_, L"ComfortScreen 0.3.0\n\n"
+            MessageBox(window_, L"ComfortScreen 0.4.0\n\n"
                        L"Select a row to toggle it or use its arrow to adjust the intensity.\n"
                        L"Quit to restore the original colors.",
                        name, MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
@@ -225,9 +262,13 @@ private:
         const int profile = popup_.profile();
         if (key == VK_TAB) {
             const int home[] = {GraySwitch, GraySettings, WarmSwitch, WarmSettings};
-            const int editor[] = {Back, profile, Decrease, Slider, Increase, Reset};
-            const int* order = profile == None ? home : editor;
-            const int base = profile == None ? 4 : 6;
+            const int warm[] = {Back, WarmSwitch, Decrease, Slider, Increase, Reset};
+            const int gray[] = {Back, NextPage, GraySwitch, Decrease, Slider, Increase, Reset};
+            const int algorithms[] = {Back, NextPage, GraySwitch, PreviousAlgorithm,
+                                      ResetAlgorithm, NextAlgorithm};
+            const int* order = profile == None ? home : profile == Warmth ? warm :
+                               profile == GrayAlgorithm ? algorithms : gray;
+            const int base = profile == None ? 4 : order == gray ? 7 : 6;
             const int count = base + brightness_.count();
             const bool reverse = GetKeyState(VK_SHIFT) < 0;
             int index = selected >= ControlCount ? base + selected - ControlCount : 0;
@@ -251,7 +292,8 @@ private:
             case VK_END: setBrightness(selected, 100); break;
             }
         } else if (key == VK_RETURN || key == VK_SPACE) {
-            if (selected == None) popup_.select(profile == None ? GraySwitch : Slider);
+            if (selected == None) popup_.select(profile == None ? GraySwitch :
+                                              profile == GrayAlgorithm ? NextAlgorithm : Slider);
             activate(popup_.selection(), true);
         } else if (profile == None) {
             const int row = selected == None ? 0 : selected % 2;
@@ -259,14 +301,17 @@ private:
             if (key == VK_LEFT) popup_.select(row);
             if (key == VK_UP || key == VK_DOWN)
                 popup_.select(selected == None ? int(key == VK_UP) : 1 - row);
+        } else if (grayPage(profile) && GetKeyState(VK_CONTROL) < 0 &&
+                   (key == VK_LEFT || key == VK_RIGHT)) {
+            popup_.navigate(nextPage(profile, key == VK_RIGHT ? 1 : -1), true);
         } else {
             switch (key) {
             case VK_LEFT: case VK_DOWN: adjust(-1); break;
             case VK_RIGHT: case VK_UP: adjust(1); break;
             case VK_PRIOR: adjust(10); break;
             case VK_NEXT: adjust(-10); break;
-            case VK_HOME: setLevel(1); break;
-            case VK_END: setLevel(100); break;
+            case VK_HOME: setLevel(setting({}, profile).minimum); break;
+            case VK_END: setLevel(setting({}, profile).maximum); break;
             case 'R': activate(Reset, true); break;
             }
         }
@@ -303,6 +348,10 @@ private:
             return 0;
         case WM_TIMER:
             if (wp == Popup::timer) popup_.draw();
+            if (wp == colorTimer) {
+                if (filters_.transitioning()) colorFrame();
+                else KillTimer(window_, colorTimer);
+            }
             return 0;
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED:

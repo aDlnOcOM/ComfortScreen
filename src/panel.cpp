@@ -95,13 +95,23 @@ void percentage(Graphics& g, Font& font, StringFormat& style, int value, float y
 }
 
 void adjust(Graphics& g, const View& view, Font& font, StringFormat& style) {
-    const int value = view.levels.forRow(view.profile);
+    if (view.profile == GrayAlgorithm) {
+        arrow(g, 18, 59, -1);
+        arrow(g, 162, 59, 1);
+        SolidBrush white(mono(255));
+        style.SetAlignment(StringAlignmentCenter);
+        g.DrawString(algorithmNames[int(view.levels.algorithm)], -1, &font,
+                     RectF(40, 46, 100, 26), &style, &white);
+        return;
+    }
+    const auto range = setting(view.levels, view.profile);
     Pen sign(mono(255), 1.6f);
     g.DrawLine(&sign, 11, 59, 21, 59);
     g.DrawLine(&sign, 118, 59, 128, 59);
     g.DrawLine(&sign, 123, 54, 123, 64);
-    track(g, trackStart, trackEnd, 59, (value - 1) / 99.0f, view.pressed == Slider);
-    percentage(g, font, style, value, 59);
+    const float fraction = float(range.value - range.minimum) / (range.maximum - range.minimum);
+    track(g, trackStart, trackEnd, 59, fraction, view.pressed == Slider);
+    percentage(g, font, style, range.value, 59);
 }
 
 void lightRow(Graphics& g, const View& view, int row, Font& font, StringFormat& style) {
@@ -142,7 +152,12 @@ void drawPanel(Graphics& g, float scale, const View& view) {
     SolidBrush rim(mono(154)), black(mono(0)), white(mono(255)), line(mono(78));
     roundRect(g, rim, 0, 0, panelWidth, panelHeight, 4);
     roundRect(g, black, 1, 1, panelWidth - 2, panelHeight - 2, 3);
-    g.FillRectangle(&line, 10.0f, 40.0f, 160.0f, 1.0f / scale);
+    if (grayPage(view.profile)) {
+        g.FillRectangle(&line, 10.0f, 40.0f, 64.0f, 1.0f / scale);
+        g.FillRectangle(&line, 106.0f, 40.0f, 64.0f, 1.0f / scale);
+    } else {
+        g.FillRectangle(&line, 10.0f, 40.0f, 160.0f, 1.0f / scale);
+    }
     for (int i = 0; i < int(view.lights.size()); ++i) {
         const float y = float(lightTop(i));
         roundRect(g, rim, 0, y, panelWidth, lightHeight, 4);
@@ -167,8 +182,19 @@ void drawPanel(Graphics& g, float scale, const View& view) {
         }
     } else {
         arrow(g, 16, 21, -1);
-        g.DrawString(labels[view.profile], -1, &font, RectF(34, 8, 98, 26), &style, &white);
-        toggle(g, 138, 21, view.profile ? view.warm : view.gray, view.pressed == view.profile);
+        const bool gray = grayPage(view.profile);
+        g.DrawString(pageNames[view.profile], -1, &font, RectF(27, 8, 96, 26), &style, &white);
+        if (gray) {
+            arrow(g, 127, 21, 1);
+            const wchar_t* counters[] = {L"1 / 3", L"2 / 3", L"3 / 3"};
+            Font counterFont(L"Segoe UI Semibold", 10, FontStyleRegular, UnitPixel);
+            SolidBrush secondary(mono(208));
+            style.SetAlignment(StringAlignmentCenter);
+            g.DrawString(counters[grayPageIndex(view.profile)], -1, &counterFont,
+                         RectF(74, 32, 32, 16), &style, &secondary);
+        }
+        toggle(g, 138, 21, gray ? view.gray : view.warm,
+               view.pressed == (gray ? GraySwitch : WarmSwitch));
         adjust(g, view, font, style);
     }
     for (int i = 0; i < int(view.lights.size()); ++i)

@@ -17,7 +17,9 @@ void Popup::updateTips(bool create) {
         L"Adjust grayscale intensity", L"Adjust screen warmth",
         L"Back to profiles (Esc)", L"Decrease by 5 percentage points",
         L"Drag to adjust intensity or use the arrow keys",
-        L"Increase by 5 percentage points", L"Restore default intensity (R)"
+        L"Increase by 5 percentage points", L"Restore default value (R)",
+        L"Next grayscale setting (Ctrl + Right)", L"Previous algorithm", L"Next algorithm",
+        L"Restore Balanced (R)"
     };
     SendMessage(tips_, TTM_POP, 0, 0);
     static wchar_t lightTip[] = L"Display brightness · Drag, scroll or use the arrow keys";
@@ -66,7 +68,9 @@ void Popup::navigate(int profile, bool keyboard) {
     const int old = view_.profile;
     view_.profile = profile;
     view_.hover = None;
-    view_.focus = keyboard ? (profile == None ? old : Slider) : None;
+    const int home = old == Warmth ? WarmSwitch : GraySwitch;
+    const int editor = profile == GrayAlgorithm ? NextAlgorithm : Slider;
+    view_.focus = keyboard ? (profile == None ? home : editor) : None;
     if (tips_) updateTips(false);
     draw();
 }
@@ -83,7 +87,8 @@ void Popup::show(POINT anchor, Modes modes, bool keyboard, int profile, const st
     view_.lights = values;
     view_.profile = profile;
     view_.levels = modes.levels;
-    view_.focus = keyboard ? (profile == None ? GraySwitch : Slider) : None;
+    const int editor = profile == GrayAlgorithm ? NextAlgorithm : Slider;
+    view_.focus = keyboard ? (profile == None ? GraySwitch : editor) : None;
     position(anchor);
     const auto now = GetTickCount64();
     gray_.move(modes.gray, now, 0);
